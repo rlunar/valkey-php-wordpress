@@ -1,0 +1,43 @@
+{
+    "name": "valkey-io/valkey-object-cache",
+    "description": "WordPress persistent object cache for Valkey, built on Valkey GLIDE PHP.",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://github.com/valkey-io/valkey-wordpress",
+    "require": {
+        "php": ">=8.2"
+    },
+    "suggest": {
+        "ext-valkey_glide": "Required at runtime: the Valkey GLIDE PHP extension (1.2.0 or later).",
+        "ext-igbinary": "Optional, for WP_VALKEY_SERIALIZER = igbinary."
+    },
+    "require-dev": {
+        "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5",
+        "szepeviktor/phpstan-wordpress": "^2.0",
+        "wp-coding-standards/wpcs": "^3.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "Valkey\\ObjectCache\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Valkey\\ObjectCache\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "lint": "phpcs",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "test:unit": "phpunit --testsuite unit",
+        "test": ["@lint", "@analyse", "@test:unit"]
+    },
+    "config": {
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true
+        },
+        "sort-packages": true
+    }
+}

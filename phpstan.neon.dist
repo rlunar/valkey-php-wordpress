@@ -1,0 +1,13 @@
+includes:
+    - vendor/szepeviktor/phpstan-wordpress/extension.neon
+parameters:
+    level: 8
+    paths:
+        - valkey-object-cache.php
+        - src
+        - drop-in
+    scanFiles:
+        - tests/stubs/valkey_glide.stub.php
+        - tests/stubs/valkey_glide_cluster.stub.php
+        - tests/stubs/cluster_scan_cursor.stub.php
+        - tests/stubs/logger.stub.php
