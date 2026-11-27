@@ -88,6 +88,34 @@ final class KeySpace {
 	}
 
 	/**
+	 * Valkey key with a generation segment (generation flush mode):
+	 * {prefix}:{scope}:{group}:{site generation}.{group generation}:{key}
+	 *
+	 * @param int|string $key        Cache key.
+	 * @param string     $group      Group.
+	 * @param string     $generation e.g. "0.3".
+	 */
+	public function generational_key( int|string $key, string $group, string $generation ): string {
+		return $this->group_prefix( $group ) . $generation . ':' . $key;
+	}
+
+	/**
+	 * Hash holding the generation counters (field "_all" for flush(), encoded group names for flush_group()).
+	 */
+	public function generations_key(): string {
+		return $this->prefix . ':gens';
+	}
+
+	/**
+	 * Lock key: outside groups and generations, so flushes never release a lock.
+	 *
+	 * @param string $name Lock name.
+	 */
+	public function lock_key( string $name ): string {
+		return $this->prefix . ':lock:' . $name;
+	}
+
+	/**
 	 * Prefix shared by every key of a group in the current scope, ending with ":".
 	 *
 	 * @param string $group Group.

@@ -163,6 +163,43 @@ if ( function_exists( 'wp_cache_set_salted' ) ) {
 // --- invalid keys ---
 $check( 'empty key rejected', false === @wp_cache_set( '', 'x', $g ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- _doing_it_wrong notice expected.
 
+// --- generation flush mode: flush_group is one HINCRBY, old keys are unreachable ---
+if ( 'generation' === $info['flush'] ) {
+	wp_cache_set( 'gk', 'old', $g . '-gen' );
+	$before = $calls();
+	wp_cache_flush_group( $g . '-gen' );
+	$check( 'generation: flush_group is 1 call', 1 === $calls() - $before, ( $calls() - $before ) . ' calls' );
+	$fresh();
+	$check( 'generation: flushed value unreachable', false === wp_cache_get( 'gk', $g . '-gen' ) );
+	wp_cache_set( 'gk', 'new', $g . '-gen' );
+	$fresh();
+	$check( 'generation: new value readable', 'new' === wp_cache_get( 'gk', $g . '-gen' ) );
+}
+
+// --- locks (SET NX EX + DELIFEQ) and compare-and-set (SET IFEQ) ---
+if ( function_exists( 'valkey_cache_lock' ) ) {
+	$lock  = $g . '-lock';
+	$token = valkey_cache_lock( $lock, 30 );
+	$check( 'lock: acquired', is_string( $token ) );
+	$check( 'lock: second acquire fails', false === valkey_cache_lock( $lock, 30 ) );
+	$check( 'lock: wrong token cannot unlock', false === valkey_cache_unlock( $lock, 'not-the-token' ) );
+	$check( 'lock: owner unlocks', true === valkey_cache_unlock( $lock, (string) $token ) );
+	$check( 'lock: free again', is_string( $token2 = valkey_cache_lock( $lock, 30 ) ) && valkey_cache_unlock( $lock, $token2 ) );
+	$check( 'lock: survives wp_cache_flush_group', ( function () use ( $lock, $g ): bool {
+		$t = valkey_cache_lock( $lock, 30 );
+		wp_cache_flush_group( $g );
+		$held = false === valkey_cache_lock( $lock, 30 );
+		valkey_cache_unlock( $lock, (string) $t );
+		return $held;
+	} )() );
+
+	wp_cache_set( 'cas', array( 'v' => 1 ), $g );
+	$check( 'cas: matching value swaps', true === valkey_cache_cas( 'cas', array( 'v' => 1 ), array( 'v' => 2 ), $g ) );
+	$check( 'cas: stale value refused', false === valkey_cache_cas( 'cas', array( 'v' => 1 ), array( 'v' => 3 ), $g ) );
+	$fresh();
+	$check( 'cas: stored value is the swapped one', array( 'v' => 2 ) === wp_cache_get( 'cas', $g ) );
+}
+
 // --- cleanup (group flushes only; never flush the whole database from a test) ---
 foreach ( array( $g, $g . '-b', $g . '-global' ) as $group ) {
 	wp_cache_flush_group( $group );

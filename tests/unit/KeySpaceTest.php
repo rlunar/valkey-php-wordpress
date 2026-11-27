@@ -36,6 +36,14 @@ final class KeySpaceTest extends TestCase {
 		$this->assertSame( 'shop\*:*', $k->prefix_pattern() );
 	}
 
+	public function test_generational_and_lock_keys(): void {
+		$k = new KeySpace( 'wp' );
+		$this->assertSame( 'wp:1:posts:2.5:42', $k->generational_key( 42, 'posts', '2.5' ) );
+		$this->assertSame( 'wp:gens', $k->generations_key() );
+		$this->assertSame( 'wp:lock:import', $k->lock_key( 'import' ) );
+		$this->assertStringStartsWith( $k->group_prefix( 'posts' ), $k->generational_key( 1, 'posts', '0.0' ) );
+	}
+
 	public function test_in_group_any_blog(): void {
 		$k = new KeySpace( 'a:b' );
 		$k->add_global_groups( array( 'users' ) );

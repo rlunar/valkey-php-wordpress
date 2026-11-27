@@ -10,14 +10,18 @@ Status: **draft (0.1.0-dev)**. It implements the full object cache contract for 
 - Standalone and **cluster** mode with the same settings. `get_multiple` is one `MGET` and `set_multiple` is one `MSET` (or one pipeline when a TTL is set). `delete_multiple` is one pipeline. GLIDE splits each across slots in cluster mode.
 - **AZ-affinity reads** (`WP_VALKEY_READ_FROM=az_affinity` + `WP_VALKEY_CLIENT_AZ`). Admin, WP-CLI, cron and non-GET requests read from primaries so they see their own writes.
 - **Numbered databases in cluster mode** (Valkey 9.0, `cluster-databases`) through `WP_VALKEY_DATABASE`.
-- Group flush with cluster-wide `SCAN` (`ClusterScanCursor`) and batched `UNLINK`, without Lua or blocking the server.
+- Group flush in two styles:
+  - **Generation counters** (`WP_VALKEY_FLUSH=generation`): `flush_group()` and `flush()` are one `HINCRBY` each. Old keys are never read again and expire through `WP_VALKEY_ORPHAN_TTL`. No `SCAN`, `FLUSHDB` or Lua, so it works on shared clusters and with prefix-restricted ACLs.
+  - **Cluster-wide `SCAN`** (`ClusterScanCursor`) with batched `UNLINK`, without Lua or blocking the server.
 - Persistent, lazy connections. PHP-FPM workers keep the connection and cluster topology, and a page served from the runtime cache never connects. There's also a circuit breaker.
+- **Locks and compare-and-set** for plugins: `valkey_cache_lock()` / `valkey_cache_unlock()` (`SET NX EX` + `DELIFEQ`, with a Lua fallback before Valkey 9.0) and `valkey_cache_cas()` (`SET IFEQ`, Valkey 8.1+). Locks live outside groups, so flushes never release them.
+- **OpenTelemetry** traces and metrics from GLIDE (`WP_VALKEY_OTEL_*`).
 - TLS, ACL users, IAM authentication (ElastiCache / MemoryDB). Clients identify as `valkey-object-cache(WordPress/x.y.z)` in `CLIENT LIST`.
 - Type-preserving values: integers are stored raw so `incr`/`decr` stay atomic. It reads values written by Redis Object Cache, so migrating keeps the cache warm.
 - Graceful failure: the first error switches the rest of the request to the runtime cache and logs one line. It never calls `wp_die()`.
 - Reads the existing `WP_REDIS_*` settings when no `WP_VALKEY_*` setting is present, and reports the ones it ignores.
 
-Not yet: an admin screen, generation-based group flush, OpenTelemetry settings, Query Monitor panel, and the other milestones in the plan.
+Not yet: an admin screen, a Query Monitor panel, benchmarks, and the other milestones in the plan.
 
 ## Requirements
 
@@ -33,7 +37,7 @@ wp valkey enable          # copies drop-in/object-cache.php to wp-content/ (neve
 wp valkey status
 ```
 
-`wp valkey disable` removes the drop-in. `wp valkey flush [--group=<group>]` flushes everything, or one group.
+`wp valkey disable` removes the drop-in. `wp valkey flush [--group=<group>]` flushes everything, or one group. `wp valkey keys [--group=<group>]` counts keys with a cluster-wide scan.
 
 ## Settings
 
@@ -55,7 +59,11 @@ Set them in `wp-config.php` with `define()`, or as environment variables with th
 | `WP_VALKEY_TIMEOUT_MS`, `WP_VALKEY_CONNECT_TIMEOUT_MS` | `1000`, `1000` | Request and connection timeouts |
 | `WP_VALKEY_SERIALIZER` | `php` | `php` or `igbinary` |
 | `WP_VALKEY_MAXTTL` | `0` | Upper bound for expirations, seconds |
-| `WP_VALKEY_FLUSH` | `database` | `database` (`FLUSHDB`, all primaries in cluster mode) or `prefix` (SCAN + UNLINK of the prefix) |
+| `WP_VALKEY_FLUSH` | `database` | `database` (`FLUSHDB`, all primaries in cluster mode), `prefix` (SCAN + UNLINK of the prefix) or `generation` (counters; O(1) flushes) |
+| `WP_VALKEY_ORPHAN_TTL` | `86400` | Generation mode: TTL for values written without one, so old generations expire |
+| `WP_VALKEY_OTEL_ENDPOINT` | | OpenTelemetry endpoint for traces and metrics: `grpc://host:4317`, `http://host:4318/...`, `file:///path` |
+| `WP_VALKEY_OTEL_TRACES_ENDPOINT`, `WP_VALKEY_OTEL_METRICS_ENDPOINT` | | Separate endpoints |
+| `WP_VALKEY_OTEL_SAMPLE`, `WP_VALKEY_OTEL_FLUSH_INTERVAL_MS` | `1`, `5000` | Percent of commands traced, export interval |
 | `WP_VALKEY_GLOBAL_GROUPS`, `WP_VALKEY_IGNORED_GROUPS` | | Extra global groups, groups kept in the runtime cache only |
 | `WP_VALKEY_DISABLED` | `false` | The drop-in defines nothing and WordPress uses its runtime cache |
 | `WP_VALKEY_PLUGIN_DIR` | `wp-content/plugins/valkey-object-cache` | Where the drop-in finds the plugin |
@@ -70,6 +78,8 @@ export COMPOSE_FILE=compose.yaml:compose.valkey.yaml
 docker compose --profile replicas --profile cluster up -d
 ```
 
+The `cluster` profile has 3 shards with 1 primary and 2 replicas each, and every shard has one node in each of `az-a`, `az-b` and `az-c`. Measured with the plugin's factory: `az_affinity` + `client_az=az-c` sent 300/300 reads to the az-c replicas, and `az_affinity_replicas_and_primary` + `az-b` sent 300/300 to the in-zone primaries.
+
 Checks:
 
 ```bash
@@ -82,6 +92,7 @@ W() { docker compose exec -T -u www-data -e HOME=/tmp "$@" php wp eval-file $T; 
 W                                                               # standalone
 W -e WP_VALKEY_MODE=cluster -e WP_VALKEY_SERVERS=vk-c1:6379    # 3-shard cluster
 W -e WP_VALKEY_MODE=cluster -e WP_VALKEY_SERVERS=vk-c1:6379 -e WP_VALKEY_DATABASE=3
+W -e WP_VALKEY_MODE=cluster -e WP_VALKEY_SERVERS=vk-c1:6379 -e WP_VALKEY_FLUSH=generation -e WP_VALKEY_READ_FROM=az_affinity -e WP_VALKEY_CLIENT_AZ=az-c
 ```
 
 Commits need a sign-off: run `git config core.hooksPath .githooks` once per clone.

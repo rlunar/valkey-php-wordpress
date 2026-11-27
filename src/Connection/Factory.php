@@ -128,6 +128,9 @@ final class Factory {
 		if ( $this->config->tls && ! $this->config->tls_verify ) {
 			$advanced['tls_config'] = array( 'use_insecure_tls' => true );
 		}
+		if ( null !== $this->config->otel ) {
+			$advanced['otel'] = OtelConfig::from_settings( $this->config->otel );
+		}
 		return $advanced;
 	}
 

@@ -21,6 +21,7 @@ define( 'VALKEY_OBJECT_CACHE_FILE', __FILE__ );
 define( 'VALKEY_OBJECT_CACHE_DIR', __DIR__ );
 
 require_once __DIR__ . '/src/autoload.php';
+require_once __DIR__ . '/src/functions.php';
 
 \Valkey\ObjectCache\SiteHealth::register();
 

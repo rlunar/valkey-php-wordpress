@@ -18,6 +18,8 @@ final class Config {
 
 	public const FLUSH_DATABASE = 'database';
 	public const FLUSH_PREFIX   = 'prefix';
+	/** Flush by bumping generation counters: O(1), no SCAN, no FLUSHDB; old keys expire. */
+	public const FLUSH_GENERATION = 'generation';
 
 	/** Map of WP_VALKEY_READ_FROM values to GLIDE read strategies (resolved in the factory). */
 	public const READ_FROM = array( 'primary', 'prefer_replica', 'az_affinity', 'az_affinity_replicas_and_primary', 'az_affinity_all_nodes' );
@@ -47,11 +49,13 @@ final class Config {
 	 * @param bool                              $persistent         Keep the client across requests in a PHP-FPM worker.
 	 * @param string                            $serializer         php or igbinary.
 	 * @param int                               $max_ttl            Upper bound for expirations in seconds (0 = none).
-	 * @param string                            $flush              database or prefix.
+	 * @param string                            $flush              database, prefix or generation.
 	 * @param list<string>                      $global_groups      Extra global groups.
 	 * @param list<string>                      $ignored_groups     Groups kept in the runtime cache only.
 	 * @param bool                              $disabled           Kill switch.
 	 * @param list<string>                      $ignored_settings   WP_REDIS_* constants that have no effect here.
+	 * @param int                               $orphan_ttl         Generation mode: TTL for values written without one.
+	 * @param ?array<string,mixed>              $otel               OpenTelemetry: traces_endpoint, metrics_endpoint, sample_percentage, flush_interval_ms.
 	 */
 	public function __construct(
 		public readonly string $mode,
@@ -75,6 +79,8 @@ final class Config {
 		public readonly array $ignored_groups,
 		public readonly bool $disabled,
 		public readonly array $ignored_settings = array(),
+		public readonly int $orphan_ttl = 86400,
+		public readonly ?array $otel = null,
 	) {}
 
 	/**
@@ -174,6 +180,8 @@ final class Config {
 			ignored_groups: self::groups( $get( 'IGNORED_GROUPS' ) ),
 			disabled: self::bool( $get( 'DISABLED' ) ?? false ),
 			ignored_settings: $ignored,
+			orphan_ttl: (int) ( $get( 'ORPHAN_TTL' ) ?? 86400 ),
+			otel: self::otel( $get ),
 		);
 		$config->validate();
 		return $config;
@@ -203,8 +211,17 @@ final class Config {
 		if ( ! in_array( $this->serializer, array( 'php', 'igbinary' ), true ) ) {
 			throw new \InvalidArgumentException( 'WP_VALKEY_SERIALIZER must be "php" or "igbinary".' );
 		}
-		if ( ! in_array( $this->flush, array( self::FLUSH_DATABASE, self::FLUSH_PREFIX ), true ) ) {
-			throw new \InvalidArgumentException( 'WP_VALKEY_FLUSH must be "database" or "prefix".' );
+		if ( ! in_array( $this->flush, array( self::FLUSH_DATABASE, self::FLUSH_PREFIX, self::FLUSH_GENERATION ), true ) ) {
+			throw new \InvalidArgumentException( 'WP_VALKEY_FLUSH must be "database", "prefix" or "generation".' );
+		}
+		if ( self::FLUSH_GENERATION === $this->flush && $this->orphan_ttl < 1 ) {
+			throw new \InvalidArgumentException( 'WP_VALKEY_ORPHAN_TTL must be at least 1 second in generation mode.' );
+		}
+		if ( null !== $this->otel ) {
+			$sample = (int) ( $this->otel['sample_percentage'] ?? 1 );
+			if ( $sample < 0 || $sample > 100 ) {
+				throw new \InvalidArgumentException( 'WP_VALKEY_OTEL_SAMPLE must be 0-100.' );
+			}
 		}
 		if ( $this->database < 0 || $this->timeout_ms < 1 || $this->connect_timeout_ms < 1 || $this->max_ttl < 0 ) {
 			throw new \InvalidArgumentException( 'Database, timeouts and WP_VALKEY_MAXTTL must not be negative.' );
@@ -258,6 +275,27 @@ final class Config {
 			'host' => $host,
 			'port' => $port,
 			'tls'  => $tls,
+		);
+	}
+
+	/**
+	 * OpenTelemetry settings, or null when no endpoint is set.
+	 *
+	 * @param callable(string):mixed $get Setting lookup (suffix after WP_VALKEY_).
+	 * @return ?array<string,mixed>
+	 */
+	private static function otel( callable $get ): ?array {
+		$endpoint = $get( 'OTEL_ENDPOINT' );
+		$traces   = $get( 'OTEL_TRACES_ENDPOINT' ) ?? $endpoint;
+		$metrics  = $get( 'OTEL_METRICS_ENDPOINT' ) ?? $endpoint;
+		if ( null === $traces && null === $metrics ) {
+			return null;
+		}
+		return array(
+			'traces_endpoint'   => null === $traces ? null : (string) $traces,
+			'metrics_endpoint'  => null === $metrics ? null : (string) $metrics,
+			'sample_percentage' => (int) ( $get( 'OTEL_SAMPLE' ) ?? 1 ),
+			'flush_interval_ms' => (int) ( $get( 'OTEL_FLUSH_INTERVAL_MS' ) ?? 5000 ),
 		);
 	}
 

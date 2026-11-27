@@ -96,6 +96,39 @@ final class Cli {
 	}
 
 	/**
+	 * Count keys (cluster-wide SCAN), for the whole prefix or one group.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--group=<group>]
+	 * : Only this group (all blogs).
+	 *
+	 * [--sample=<n>]
+	 * : How many key names to print.
+	 * ---
+	 * default: 10
+	 * ---
+	 *
+	 * @param list<string>         $args       Positional arguments.
+	 * @param array<string,string> $assoc_args Options.
+	 */
+	public function keys( array $args, array $assoc_args ): void {
+		$cache = $GLOBALS['wp_object_cache'] ?? null;
+		if ( ! $cache instanceof ObjectCache ) {
+			\WP_CLI::error( 'The Valkey object cache is not active.' );
+		}
+		$pattern = $cache->pattern( $assoc_args['group'] ?? null );
+		$result  = $cache->scan_keys( $pattern, (int) ( $assoc_args['sample'] ?? 10 ) );
+		if ( null === $result ) {
+			\WP_CLI::error( 'Scan failed: ' . (string) $cache->error() );
+		}
+		\WP_CLI::line( sprintf( '%d keys match %s', $result['count'], $pattern ) );
+		foreach ( $result['sample'] as $name ) {
+			\WP_CLI::line( '  ' . $name );
+		}
+	}
+
+	/**
 	 * Flush the cache, or one group.
 	 *
 	 * ## OPTIONS

@@ -69,6 +69,21 @@ class ObjectCache {
 	private ?string $error = null;
 
 	/**
+	 * Commands the server rejected as unknown, remembered for the life of the PHP worker
+	 * process so older servers are probed once, not on every call (GLIDE logs each error reply).
+	 *
+	 * @var array<string,bool>
+	 */
+	private static array $unsupported = array();
+
+	/**
+	 * Generation counters (generation flush mode), loaded on first use in the request.
+	 *
+	 * @var ?array<string,int>
+	 */
+	private ?array $generations = null;
+
+	/**
 	 * Commands sent and time spent waiting on Valkey.
 	 *
 	 * @var array{calls:int,time:float}
@@ -121,7 +136,7 @@ class ObjectCache {
 			return false;
 		}
 		$group = $this->group( $group );
-		$id    = $this->keys->key( $key, $group );
+		$id    = $this->id( $key, $group );
 		if ( array_key_exists( $id, $this->cache ) ) {
 			return false;
 		}
@@ -160,7 +175,7 @@ class ObjectCache {
 			return false;
 		}
 		$group = $this->group( $group );
-		$id    = $this->keys->key( $key, $group );
+		$id    = $this->id( $key, $group );
 		if ( $this->persistent( $group ) ) {
 			$result = $this->call( fn( $c ) => $c->set( $id, $this->serializer->encode( $data ), $this->set_options( (int) $expire, 'XX' ) ) );
 			if ( true !== $result ) {
@@ -186,7 +201,7 @@ class ObjectCache {
 			return false;
 		}
 		$group = $this->group( $group );
-		$id    = $this->keys->key( $key, $group );
+		$id    = $this->id( $key, $group );
 		if ( $this->persistent( $group ) ) {
 			$result = $this->call( fn( $c ) => $c->set( $id, $this->serializer->encode( $data ), $this->set_options( (int) $expire ) ) );
 			if ( true !== $result && null === $this->error ) {
@@ -225,7 +240,7 @@ class ObjectCache {
 			return false;
 		}
 		$group = $this->group( $group );
-		$id    = $this->keys->key( $key, $group );
+		$id    = $this->id( $key, $group );
 
 		if ( array_key_exists( $id, $this->cache ) && ( ! $force || ! $this->persistent( $group ) ) ) {
 			$found = true;
@@ -271,7 +286,7 @@ class ObjectCache {
 				$result[ $key ] = false;
 				continue;
 			}
-			$id = $this->keys->key( $key, $group );
+			$id = $this->id( $key, $group );
 			if ( array_key_exists( $id, $this->cache ) && ( ! $force || ! $this->persistent( $group ) ) ) {
 				$result[ $key ] = $this->copy( $this->cache[ $id ] );
 				++$this->cache_hits;
@@ -317,7 +332,7 @@ class ObjectCache {
 			return false;
 		}
 		$group   = $this->group( $group );
-		$id      = $this->keys->key( $key, $group );
+		$id      = $this->id( $key, $group );
 		$runtime = array_key_exists( $id, $this->cache );
 		unset( $this->cache[ $id ] );
 		if ( ! $this->persistent( $group ) ) {
@@ -343,7 +358,7 @@ class ObjectCache {
 				$result[ $key ] = false;
 				continue;
 			}
-			$id             = $this->keys->key( $key, $group );
+			$id             = $this->id( $key, $group );
 			$result[ $key ] = array_key_exists( $id, $this->cache );
 			unset( $this->cache[ $id ] );
 			$ids[ $id ] = $key;
@@ -400,6 +415,9 @@ class ObjectCache {
 		if ( null !== $this->error || null === $this->config ) {
 			return false;
 		}
+		if ( $this->generation_mode() ) {
+			return $this->bump_generation( '_all' );
+		}
 		if ( Config::FLUSH_PREFIX === $this->config->flush ) {
 			return $this->unlink_matching( $this->keys->prefix_pattern() );
 		}
@@ -417,8 +435,8 @@ class ObjectCache {
 
 	/**
 	 * Remove a group. Non-global groups are removed for every blog of a network, like core.
-	 * Draft: SCAN + batched UNLINK (non-blocking for the server, O(keyspace) for the client);
-	 * plan M3 replaces it with generation counters.
+	 * Generation mode: one HINCRBY (O(1); old keys are never read again and expire).
+	 * Other modes: SCAN + batched UNLINK (cluster-wide scan; does not block the server).
 	 *
 	 * @param string $group Group.
 	 */
@@ -432,6 +450,9 @@ class ObjectCache {
 		}
 		if ( ! $this->persistent( $group ) ) {
 			return true;
+		}
+		if ( $this->generation_mode() ) {
+			return $this->bump_generation( KeySpace::encode( $group ) );
 		}
 		return $this->unlink_matching( $this->keys->group_pattern( $group, true ) );
 	}
@@ -494,6 +515,143 @@ class ObjectCache {
 	}
 
 	/**
+	 * Take a lock: SET NX EX on a key outside groups and generations.
+	 *
+	 * @param string $name Lock name.
+	 * @param int    $ttl  Seconds until the lock expires on its own.
+	 * @return string|false Token to pass to unlock(), or false when the lock is held.
+	 */
+	public function lock( string $name, int $ttl = 30 ) {
+		$token = bin2hex( random_bytes( 16 ) );
+		$id    = $this->keys->lock_key( $name );
+		$ok    = $this->call(
+			fn( $c ) => $c->set(
+				$id,
+				$token,
+				array(
+					'NX',
+					'EX' => max( 1, $ttl ),
+				)
+			)
+		);
+		return true === $ok ? $token : false;
+	}
+
+	/**
+	 * Release a lock only if this caller still owns it (DELIFEQ, Valkey 9.0+). A slow request
+	 * whose lock expired and was taken by another request cannot delete the new owner's lock.
+	 *
+	 * @param string $name  Lock name.
+	 * @param string $token Token from lock().
+	 */
+	public function unlock( string $name, string $token ): bool {
+		$id = $this->keys->lock_key( $name );
+		if ( empty( self::$unsupported['DELIFEQ'] ) ) {
+			$deleted = $this->call( fn( $c ) => $c->delIfEq( $id, $token ), true );
+			if ( null !== $deleted ) {
+				return true === $deleted;
+			}
+			if ( null !== $this->error ) {
+				return false;
+			}
+			self::$unsupported['DELIFEQ'] = true;
+		}
+		// Valkey before 9.0 has no DELIFEQ: the same compare-and-delete as a one-key script.
+		$script = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+		return 1 === $this->call( fn( $c ) => $c->eval( $script, array( $id, $token ), 1 ) );
+	}
+
+	/**
+	 * Compare-and-set (SET ... IFEQ, Valkey 8.1+): write $new only if the stored value is $expected.
+	 *
+	 * @param int|string $key      Key.
+	 * @param mixed      $expected Current value.
+	 * @param mixed      $data     New value.
+	 * @param string     $group    Group.
+	 * @param int        $expire   Seconds.
+	 */
+	public function cas( $key, $expected, $data, $group = 'default', $expire = 0 ): bool {
+		if ( ! $this->valid_key( $key ) ) {
+			return false;
+		}
+		$group = $this->group( $group );
+		if ( ! $this->persistent( $group ) || ! empty( self::$unsupported['IFEQ'] ) ) {
+			return false;
+		}
+		$id      = $this->id( $key, $group );
+		$options = array( 'IFEQ' => $this->serializer->encode( $expected ) );
+		$ttl     = $this->ttl( (int) $expire );
+		if ( $ttl > 0 ) {
+			$options['EX'] = $ttl;
+		}
+		$result = $this->call( fn( $c ) => $c->set( $id, $this->serializer->encode( $data ), $options ), true );
+		if ( null === $result && null === $this->error ) {
+			self::$unsupported['IFEQ'] = true; // Valkey before 8.1 rejects SET ... IFEQ.
+		}
+		$ok = true === $result;
+		if ( $ok ) {
+			$this->cache[ $id ] = $this->copy( $data );
+		} else {
+			unset( $this->cache[ $id ] );
+		}
+		return $ok;
+	}
+
+	/**
+	 * Count keys matching a pattern (cluster-wide SCAN), for maintenance commands.
+	 *
+	 * @param string $pattern     Glob pattern.
+	 * @param int    $sample_size How many key names to return.
+	 * @return array{count:int,sample:list<string>}|null Null when Valkey is unavailable.
+	 */
+	public function scan_keys( string $pattern, int $sample_size = 10 ): ?array {
+		$found  = 0;
+		$sample = array();
+		$ok     = $this->call(
+			function ( $c ) use ( $pattern, $sample_size, &$found, &$sample ) {
+				$take = static function ( $batch ) use ( $sample_size, &$found, &$sample ): void {
+					if ( ! is_array( $batch ) ) {
+						return;
+					}
+					$found += count( $batch );
+					foreach ( $batch as $name ) {
+						if ( count( $sample ) < $sample_size ) {
+							$sample[] = (string) $name;
+						}
+					}
+				};
+				if ( $c instanceof \ValkeyGlideCluster ) {
+					$cursor = new \ClusterScanCursor();
+					do {
+						$take( $c->scan( $cursor, $pattern, 1000 ) );
+						$cursor = new \ClusterScanCursor( $cursor->getNextCursor() );
+					} while ( ! $cursor->isFinished() );
+					return true;
+				}
+				$iterator = null;
+				do {
+					$take( $c->scan( $iterator, $pattern, 1000 ) );
+				} while ( is_string( $iterator ) && '0' !== $iterator );
+				return true;
+			}
+		);
+		return true === $ok ? array(
+			'count'  => $found,
+			'sample' => $sample,
+		) : null;
+	}
+
+	/**
+	 * Key patterns for maintenance (current blog scope unless $all_blogs).
+	 *
+	 * @param ?string $group     Group, or null for everything under the prefix.
+	 * @param bool    $all_blogs All blogs for non-global groups.
+	 */
+	public function pattern( ?string $group = null, bool $all_blogs = true ): string {
+		return null === $group ? $this->keys->prefix_pattern() : $this->keys->group_pattern( $this->group( $group ), $all_blogs );
+	}
+
+	/**
 	 * Diagnostics for WP-CLI and Site Health.
 	 *
 	 * @return array<string,mixed>
@@ -514,6 +672,8 @@ class ObjectCache {
 			'version'        => $server['valkey_version'] ?? $server['redis_version'] ?? null,
 			'mode'           => $this->config?->mode,
 			'keys'           => is_int( $keys ) ? $keys : null,
+			'flush'          => $this->config?->flush,
+			'generations'    => $this->generation_mode() ? $this->generations() : null,
 			'read_from'      => $this->primary_only ? 'primary (read-your-writes request)' : $this->config?->read_from,
 			'client_az'      => $this->config?->client_az,
 			'glide'          => false === phpversion( 'valkey_glide' ) ? null : phpversion( 'valkey_glide' ),
@@ -561,7 +721,7 @@ class ObjectCache {
 				$result[ $key ] = false;
 				continue;
 			}
-			$id = $this->keys->key( $key, $group );
+			$id = $this->id( $key, $group );
 			if ( 'NX' === $condition && ( array_key_exists( $id, $this->cache ) || ( function_exists( 'wp_suspend_cache_addition' ) && wp_suspend_cache_addition() ) ) ) {
 				$result[ $key ] = false;
 				continue;
@@ -622,7 +782,7 @@ class ObjectCache {
 			return false;
 		}
 		$group = $this->group( $group );
-		$id    = $this->keys->key( $key, $group );
+		$id    = $this->id( $key, $group );
 
 		if ( ! $this->persistent( $group ) ) {
 			if ( ! array_key_exists( $id, $this->cache ) ) {
@@ -655,6 +815,62 @@ class ObjectCache {
 		}
 		$this->cache[ $id ] = $value;
 		return $value;
+	}
+
+	/**
+	 * Valkey key for a cache entry; adds the generation segment in generation mode.
+	 *
+	 * @param int|string $key   Key.
+	 * @param string     $group Group.
+	 */
+	private function id( int|string $key, string $group ): string {
+		if ( $this->generation_mode() && $this->persistent( $group ) ) {
+			$g = $this->generations();
+			return $this->keys->generational_key( $key, $group, ( $g['_all'] ?? 0 ) . '.' . ( $g[ KeySpace::encode( $group ) ] ?? 0 ) );
+		}
+		return $this->keys->key( $key, $group );
+	}
+
+	/**
+	 * Whether flushes bump generation counters.
+	 */
+	private function generation_mode(): bool {
+		return null !== $this->config && Config::FLUSH_GENERATION === $this->config->flush;
+	}
+
+	/**
+	 * Generation counters, read once per request with HGETALL.
+	 *
+	 * @return array<string,int>
+	 */
+	private function generations(): array {
+		if ( null === $this->generations ) {
+			$this->generations = array();
+			$key               = $this->keys->generations_key();
+			$all               = $this->call( fn( $c ) => $c->hGetAll( $key ) );
+			if ( is_array( $all ) ) {
+				foreach ( $all as $field => $value ) {
+					$this->generations[ (string) $field ] = (int) $value;
+				}
+			}
+		}
+		return $this->generations;
+	}
+
+	/**
+	 * Increment one generation counter (flush_group: the group; flush: "_all").
+	 *
+	 * @param string $field Hash field.
+	 */
+	private function bump_generation( string $field ): bool {
+		$this->generations();
+		$key   = $this->keys->generations_key();
+		$value = $this->call( fn( $c ) => $c->hIncrBy( $key, $field, 1 ) );
+		if ( ! is_int( $value ) ) {
+			return false;
+		}
+		$this->generations[ $field ] = $value;
+		return true;
 	}
 
 	/**
@@ -719,7 +935,10 @@ class ObjectCache {
 	 */
 	private function ttl( int $expire ): int {
 		$expire = max( 0, $expire );
-		$max    = $this->config->max_ttl ?? 0;
+		if ( 0 === $expire && $this->generation_mode() ) {
+			$expire = (int) $this->config?->orphan_ttl; // Old generations must expire on their own.
+		}
+		$max = $this->config->max_ttl ?? 0;
 		if ( $max > 0 && ( 0 === $expire || $expire > $max ) ) {
 			return $max;
 		}
@@ -729,10 +948,13 @@ class ObjectCache {
 	/**
 	 * Run a command; on error switch the request to runtime-only and return null.
 	 *
-	 * @param callable(\ValkeyGlide|\ValkeyGlideCluster):mixed $command Command.
+	 * @param callable(\ValkeyGlide|\ValkeyGlideCluster):mixed $command  Command.
+	 * @param bool                                             $tolerant Server error replies (e.g. a command
+	 *                                                                   an older Valkey does not know) return
+	 *                                                                   null without failing the request.
 	 * @return mixed
 	 */
-	private function call( callable $command ): mixed {
+	private function call( callable $command, bool $tolerant = false ): mixed {
 		$client = $this->client();
 		if ( null === $client ) {
 			return null;
@@ -744,12 +966,18 @@ class ObjectCache {
 			if ( false === $result ) {
 				$error = $client->getLastError();
 				if ( null !== $error && '' !== $error && ! self::is_value_error( $error ) ) {
+					if ( $tolerant && self::is_server_reply_error( $error ) ) {
+						return null;
+					}
 					$this->fail( $error );
 					return null;
 				}
 			}
 			return $result;
 		} catch ( \Throwable $e ) {
+			if ( $tolerant && self::is_server_reply_error( $e->getMessage() ) ) {
+				return null;
+			}
 			$this->fail( $e->getMessage() );
 			return null;
 		} finally {
@@ -802,6 +1030,16 @@ class ObjectCache {
 	 */
 	private static function is_value_error( string $error ): bool {
 		return str_contains( $error, 'not an integer' ) || str_contains( $error, 'WRONGTYPE' );
+	}
+
+	/**
+	 * Error replies from the server about the command itself (unknown command, syntax),
+	 * as opposed to connection problems.
+	 *
+	 * @param string $error Error message.
+	 */
+	private static function is_server_reply_error( string $error ): bool {
+		return 1 === preg_match( '/unknown command|syntax error|ERR |wrong number of arguments/i', $error );
 	}
 
 	/**

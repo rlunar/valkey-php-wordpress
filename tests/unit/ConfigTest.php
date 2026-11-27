@@ -109,6 +109,23 @@ final class ConfigTest extends TestCase {
 		$this->config( $values );
 	}
 
+	public function test_generation_mode_and_otel_settings(): void {
+		$c = $this->config(
+			array(
+				'WP_VALKEY_FLUSH'         => 'generation',
+				'WP_VALKEY_ORPHAN_TTL'    => '3600',
+				'WP_VALKEY_OTEL_ENDPOINT' => 'grpc://collector:4317',
+				'WP_VALKEY_OTEL_SAMPLE'   => '5',
+			)
+		);
+		$this->assertSame( Config::FLUSH_GENERATION, $c->flush );
+		$this->assertSame( 3600, $c->orphan_ttl );
+		$this->assertSame( 'grpc://collector:4317', $c->otel['traces_endpoint'] ?? null );
+		$this->assertSame( 'grpc://collector:4317', $c->otel['metrics_endpoint'] ?? null );
+		$this->assertSame( 5, $c->otel['sample_percentage'] ?? null );
+		$this->assertNull( $this->config( array() )->otel );
+	}
+
 	public function test_parse_address_variants(): void {
 		$this->assertSame( array( 'host' => '::1', 'port' => 7000, 'tls' => false ), Config::parse_address( '[::1]:7000' ) );
 		$this->assertSame( array( 'host' => 'h', 'port' => 6379, 'tls' => true ), Config::parse_address( 'valkeys://h' ) );
