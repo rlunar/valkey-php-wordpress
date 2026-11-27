@@ -6,6 +6,8 @@
  * @package Valkey\ObjectCache
  */
 
+defined( 'ABSPATH' ) || exit;
+
 use Valkey\ObjectCache\ObjectCache;
 
 /**

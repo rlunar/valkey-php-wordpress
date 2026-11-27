@@ -83,6 +83,18 @@ final class ConfigTest extends TestCase {
 	}
 
 	/**
+	 * OpenTelemetry endpoints lose user info and query strings in diagnostics.
+	 */
+	public function test_redacted_hides_otel_credentials(): void {
+		$c   = $this->config( array( 'WP_VALKEY_OTEL_ENDPOINT' => 'https://user:s3cret@otel.example:4318/v1?api_key=k3y' ) );
+		$out = (string) json_encode( $c->redacted(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+		$this->assertStringNotContainsString( 's3cret', $out );
+		$this->assertStringNotContainsString( 'k3y', $out );
+		$this->assertStringContainsString( 'https://••••@otel.example:4318/v1?••••', $out );
+		$this->assertSame( 'file:///tmp/otel', Config::redact_url( 'file:///tmp/otel' ) );
+	}
+
+	/**
 	 * Invalid settings.
 	 *
 	 * @return array<string,array{0:array<string,mixed>,1:string}>

@@ -1,0 +1,13 @@
+# Left out of `git archive`, and so of the release zip (bin/build-zip.sh).
+/.gitattributes   export-ignore
+/.gitignore       export-ignore
+/.github          export-ignore
+/.githooks        export-ignore
+/bin              export-ignore
+/tests            export-ignore
+/composer.json    export-ignore
+/composer.lock    export-ignore
+/phpcs.xml.dist   export-ignore
+/phpstan.neon.dist export-ignore
+/phpunit.xml.dist export-ignore
+/README.md        export-ignore

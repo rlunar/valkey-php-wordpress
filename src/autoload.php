@@ -6,6 +6,8 @@
  * @package Valkey\ObjectCache
  */
 
+defined( 'ABSPATH' ) || exit;
+
 spl_autoload_register(
 	static function ( string $class_name ): void {
 		$prefix = 'Valkey\\ObjectCache\\';

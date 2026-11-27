@@ -208,10 +208,10 @@ final class Config {
 			throw new \InvalidArgumentException( 'No Valkey server configured.' );
 		}
 		if ( ! in_array( $this->read_from, self::READ_FROM, true ) ) {
-			throw new \InvalidArgumentException( 'WP_VALKEY_READ_FROM must be one of: ' . implode( ', ', self::READ_FROM ) . '.' );
+			throw new \InvalidArgumentException( 'WP_VALKEY_READ_FROM must be one of: ' . implode( ', ', self::READ_FROM ) . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text; escaped where displayed (Admin::notices uses esc_html).
 		}
 		if ( str_starts_with( $this->read_from, 'az_affinity' ) && null === $this->client_az ) {
-			throw new \InvalidArgumentException( 'WP_VALKEY_READ_FROM=' . $this->read_from . ' needs WP_VALKEY_CLIENT_AZ (the zone this web server runs in).' );
+			throw new \InvalidArgumentException( 'WP_VALKEY_READ_FROM=' . $this->read_from . ' needs WP_VALKEY_CLIENT_AZ (the zone this web server runs in).' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text; escaped where displayed (Admin::notices uses esc_html).
 		}
 		if ( null !== $this->iam && ( ! $this->tls || null === $this->username ) ) {
 			throw new \InvalidArgumentException( 'IAM authentication needs TLS and WP_VALKEY_USERNAME.' );
@@ -258,7 +258,24 @@ final class Config {
 		if ( null !== $this->iam ) {
 			$values['iam'] = array_intersect_key( $this->iam, array_flip( array( 'cluster_name', 'region', 'service' ) ) );
 		}
+		if ( null !== $this->otel ) {
+			foreach ( array( 'traces_endpoint', 'metrics_endpoint' ) as $field ) {
+				if ( is_string( $this->otel[ $field ] ?? null ) ) {
+					$values['otel'][ $field ] = self::redact_url( $this->otel[ $field ] );
+				}
+			}
+		}
 		return $values;
+	}
+
+	/**
+	 * Hide the parts of a URL that can carry credentials: user info, query string and fragment.
+	 *
+	 * @param string $url URL.
+	 */
+	public static function redact_url( string $url ): string {
+		$url = (string) preg_replace( '#^([a-z][a-z0-9+.-]*://)[^/@?\#]*@#i', '$1••••@', $url );
+		return (string) preg_replace( '#[?\#].*$#s', '?••••', $url );
 	}
 
 	/**

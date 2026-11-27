@@ -3,7 +3,7 @@
  * Plugin Name:       Valkey Object Cache
  * Plugin URI:        https://github.com/valkey-io/valkey-wordpress
  * Description:       Persistent object cache for Valkey, built on Valkey GLIDE PHP: cluster-aware multi-key operations, AZ-affinity reads, cluster scan, IAM and mTLS.
- * Version:           0.1.0-dev
+ * Version:           0.1.0
  * Requires at least: 6.1
  * Requires PHP:      8.2
  * Author:            The Valkey contributors
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'VALKEY_OBJECT_CACHE_VERSION', '0.1.0-dev' );
+define( 'VALKEY_OBJECT_CACHE_VERSION', '0.1.0' );
 define( 'VALKEY_OBJECT_CACHE_FILE', __FILE__ );
 define( 'VALKEY_OBJECT_CACHE_DIR', __DIR__ );
 

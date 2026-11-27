@@ -101,14 +101,18 @@ final class SiteHealth {
 					continue;
 				}
 				$fields[ $key ] = array(
-					'label' => $key,
-					'value' => is_scalar( $value ) || null === $value ? (string) var_export( $value, true ) : (string) wp_json_encode( $value ), // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- debug output.
+					'private' => in_array( $key, array( 'server', 'error' ), true ),
+					'label'   => $key,
+					'value'   => is_scalar( $value ) || null === $value ? (string) var_export( $value, true ) : (string) wp_json_encode( $value ), // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- debug output.
 				);
 			}
+			// Private fields stay on the screen but are left out of "Copy site info to clipboard".
+			$private = array( 'servers', 'username', 'password', 'iam', 'otel' );
 			foreach ( (array) $cache->config()?->redacted() as $key => $value ) {
 				$fields[ 'config_' . $key ] = array(
-					'label' => 'config.' . $key,
-					'value' => (string) wp_json_encode( $value ),
+					'label'   => 'config.' . $key,
+					'value'   => (string) wp_json_encode( $value ),
+					'private' => in_array( $key, $private, true ),
 				);
 			}
 		}

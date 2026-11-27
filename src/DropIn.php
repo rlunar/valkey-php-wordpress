@@ -64,15 +64,15 @@ final class DropIn {
 	 */
 	public function install( bool $force = false ): void {
 		if ( self::STATUS_FOREIGN === $this->status() && ! $force ) {
-			throw new \RuntimeException( sprintf( 'wp-content/object-cache.php belongs to "%s". Disable that plugin first, or use --force.', $this->installed_name() ) );
+			throw new \RuntimeException( sprintf( 'wp-content/object-cache.php belongs to "%s". Disable that plugin first, or use --force.', $this->installed_name() ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text; escaped where displayed (Admin::notices uses esc_html).
 		}
 		if ( ! wp_is_file_mod_allowed( 'valkey_object_cache_dropin' ) ) {
-			throw new \RuntimeException( 'DISALLOW_FILE_MODS is set: copy drop-in/object-cache.php to wp-content/object-cache.php at deploy time instead.' );
+			throw new \RuntimeException( 'DISALLOW_FILE_MODS is set: copy drop-in/object-cache.php to wp-content/object-cache.php at deploy time instead.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text; escaped where displayed (Admin::notices uses esc_html).
 		}
 		$tmp = $this->target . '.' . bin2hex( random_bytes( 4 ) ) . '.tmp';
 		if ( ! @copy( $this->source, $tmp ) || ! @rename( $tmp, $this->target ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.rename_rename -- atomic replace; error reported below.
 			@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.unlink_unlink
-			throw new \RuntimeException( 'Could not write ' . $this->target . '.' );
+			throw new \RuntimeException( 'Could not write ' . $this->target . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text; escaped where displayed (Admin::notices uses esc_html).
 		}
 		if ( function_exists( 'opcache_invalidate' ) ) {
 			opcache_invalidate( $this->target, true );
@@ -90,10 +90,10 @@ final class DropIn {
 			return;
 		}
 		if ( self::STATUS_FOREIGN === $status ) {
-			throw new \RuntimeException( sprintf( 'wp-content/object-cache.php belongs to "%s"; not removing it.', $this->installed_name() ) );
+			throw new \RuntimeException( sprintf( 'wp-content/object-cache.php belongs to "%s"; not removing it.', $this->installed_name() ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text; escaped where displayed (Admin::notices uses esc_html).
 		}
 		if ( ! @unlink( $this->target ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.unlink_unlink -- error reported below.
-			throw new \RuntimeException( 'Could not remove ' . $this->target . '.' );
+			throw new \RuntimeException( 'Could not remove ' . $this->target . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text; escaped where displayed (Admin::notices uses esc_html).
 		}
 	}
 

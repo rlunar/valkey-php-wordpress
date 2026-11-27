@@ -18,6 +18,13 @@ final class Admin {
 	private const ACTION = 'valkey_object_cache';
 
 	/**
+	 * Transient holding the last action result for the current user.
+	 */
+	private static function notice_key(): string {
+		return 'valkey_object_cache_notice_' . get_current_user_id();
+	}
+
+	/**
 	 * Register hooks.
 	 */
 	public static function register(): void {
@@ -61,7 +68,7 @@ final class Admin {
 			try {
 				$dropin->install();
 			} catch ( \RuntimeException $e ) {
-				set_transient( 'valkey_object_cache_notice', array( 'error', $e->getMessage() ), 60 );
+				set_transient( self::notice_key(), array( 'error', $e->getMessage() ), 60 );
 			}
 		}
 	}
@@ -73,9 +80,9 @@ final class Admin {
 		if ( ! current_user_can( self::capability() ) ) {
 			return;
 		}
-		$notice = get_transient( 'valkey_object_cache_notice' );
+		$notice = get_transient( self::notice_key() );
 		if ( is_array( $notice ) ) {
-			delete_transient( 'valkey_object_cache_notice' );
+			delete_transient( self::notice_key() );
 			printf( '<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr( 'error' === $notice[0] ? 'error' : 'success' ), esc_html( (string) $notice[1] ) );
 		}
 		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
@@ -123,7 +130,7 @@ final class Admin {
 		} catch ( \RuntimeException $e ) {
 			$notice = array( 'error', $e->getMessage() );
 		}
-		set_transient( 'valkey_object_cache_notice', $notice, 60 );
+		set_transient( self::notice_key(), $notice, 60 );
 		wp_safe_redirect( self::url() );
 		exit;
 	}

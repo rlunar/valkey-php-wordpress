@@ -2,7 +2,7 @@
 
 A WordPress persistent object cache for [Valkey](https://valkey.io), built on [Valkey GLIDE PHP](https://github.com/valkey-io/valkey-glide-php).
 
-Status: **draft (0.1.0-dev)**. It implements the full object cache contract for standalone and cluster Valkey and passes the contract checks below. Design: [RFC](https://github.com/rlunar/valkey-sandbox/blob/main/valkey-projects/wordpress-valkey-object-cache/rfc.md). Plan: [plan.md](https://github.com/rlunar/valkey-sandbox/blob/main/valkey-projects/wordpress-valkey-object-cache/plan.md).
+Status: **0.1.0**, not yet on WordPress.org. It implements the full object cache contract for standalone and cluster Valkey and passes the contract checks below. Design: [RFC](https://github.com/rlunar/valkey-sandbox/blob/main/valkey-projects/wordpress-valkey-object-cache/rfc.md). Plan: [plan.md](https://github.com/rlunar/valkey-sandbox/blob/main/valkey-projects/wordpress-valkey-object-cache/plan.md).
 
 ## What it does
 
@@ -21,7 +21,7 @@ Status: **draft (0.1.0-dev)**. It implements the full object cache contract for 
 - Graceful failure: the first error switches the rest of the request to the runtime cache and logs one line. It never calls `wp_die()`. After a connection error, every worker on the host backs off for a few seconds, so a failover doesn't tie up the PHP pool on timeouts. Measured in a 5-minute soak with a hard primary loss: 0 errors, p99 310 ms, against 6.8 s without the backoff.
 - Reads the existing `WP_REDIS_*` settings when no `WP_VALKEY_*` setting is present, and reports the ones it ignores.
 
-Benchmarks: see `../../bench/README.md` in the lab. Not yet: AWS lab with the plugin (M6) and release preparation (M7).
+Benchmarks: see `../../bench/README.md` in the lab and section 11.1 of the RFC. On AWS, same-zone replica reads took 43 µs p50 against 611 µs for a primary in another zone.
 
 ## Requirements
 
@@ -108,6 +108,8 @@ W -e WP_VALKEY_MODE=cluster -e WP_VALKEY_SERVERS=vk-c1:6379 -e WP_VALKEY_FLUSH=g
 ```
 
 Commits need a sign-off: run `git config core.hooksPath .githooks` once per clone.
+
+Release zip: `bin/build-zip.sh` builds `build/valkey-object-cache-<version>.zip` from HEAD with `git archive`. `.gitattributes` leaves out tests, tooling and CI; `readme.txt` is the WordPress.org readme.
 
 ## License
 
