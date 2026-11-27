@@ -31,6 +31,7 @@ final class ConfigTest extends TestCase {
 		$this->assertTrue( $c->persistent );
 		$this->assertSame( Config::FLUSH_DATABASE, $c->flush );
 		$this->assertFalse( $c->tls );
+		$this->assertSame( 250, $c->timeout_ms );
 	}
 
 	public function test_cluster_seeds_with_tls_scheme(): void {

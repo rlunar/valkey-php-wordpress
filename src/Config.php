@@ -56,6 +56,8 @@ final class Config {
 	 * @param list<string>                      $ignored_settings   WP_REDIS_* constants that have no effect here.
 	 * @param int                               $orphan_ttl         Generation mode: TTL for values written without one.
 	 * @param ?array<string,mixed>              $otel               OpenTelemetry: traces_endpoint, metrics_endpoint, sample_percentage, flush_interval_ms.
+	 * @param int                               $backoff_seconds    After a connection error or timeout, start requests runtime-only for this long (0: off).
+	 * @param int                               $backoff_probe      During backoff, one request in this many still tries Valkey.
 	 */
 	public function __construct(
 		public readonly string $mode,
@@ -81,6 +83,8 @@ final class Config {
 		public readonly array $ignored_settings = array(),
 		public readonly int $orphan_ttl = 86400,
 		public readonly ?array $otel = null,
+		public readonly int $backoff_seconds = 5,
+		public readonly int $backoff_probe = 20,
 	) {}
 
 	/**
@@ -153,7 +157,9 @@ final class Config {
 		$client_az = null === $client_az || '' === trim( (string) $client_az ) ? null : trim( (string) $client_az );
 
 		// Timeouts: WP_VALKEY_* are milliseconds; WP_REDIS_* are seconds.
-		$timeout = $lookup( 'WP_VALKEY_TIMEOUT_MS' ) ?? self::seconds_to_ms( $lookup( 'WP_REDIS_READ_TIMEOUT' ) ) ?? 1000;
+		// 250 ms: cache commands take well under 1 ms; during a primary failover every request that
+		// waits the full timeout ties up a PHP worker (M5 soak: 1 s caused queueing and a 6.8 s p99).
+		$timeout = $lookup( 'WP_VALKEY_TIMEOUT_MS' ) ?? self::seconds_to_ms( $lookup( 'WP_REDIS_READ_TIMEOUT' ) ) ?? 250;
 		$connect = $lookup( 'WP_VALKEY_CONNECT_TIMEOUT_MS' ) ?? self::seconds_to_ms( $lookup( 'WP_REDIS_TIMEOUT' ) ) ?? 1000;
 
 		$serializer = strtolower( (string) ( $lookup( 'WP_VALKEY_SERIALIZER' ) ?? ( self::bool( $lookup( 'WP_REDIS_IGBINARY' ) ) ? 'igbinary' : 'php' ) ) );
@@ -182,6 +188,8 @@ final class Config {
 			ignored_settings: $ignored,
 			orphan_ttl: (int) ( $get( 'ORPHAN_TTL' ) ?? 86400 ),
 			otel: self::otel( $get ),
+			backoff_seconds: (int) ( $get( 'BACKOFF_SECONDS' ) ?? 5 ),
+			backoff_probe: (int) ( $get( 'BACKOFF_PROBE' ) ?? 20 ),
 		);
 		$config->validate();
 		return $config;
@@ -217,6 +225,9 @@ final class Config {
 		if ( self::FLUSH_GENERATION === $this->flush && $this->orphan_ttl < 1 ) {
 			throw new \InvalidArgumentException( 'WP_VALKEY_ORPHAN_TTL must be at least 1 second in generation mode.' );
 		}
+		if ( $this->backoff_seconds < 0 || $this->backoff_probe < 1 ) {
+			throw new \InvalidArgumentException( 'WP_VALKEY_BACKOFF_SECONDS must be >= 0 and WP_VALKEY_BACKOFF_PROBE >= 1.' );
+		}
 		if ( null !== $this->otel ) {
 			$sample = (int) ( $this->otel['sample_percentage'] ?? 1 );
 			if ( $sample < 0 || $sample > 100 ) {
@@ -226,6 +237,14 @@ final class Config {
 		if ( $this->database < 0 || $this->timeout_ms < 1 || $this->connect_timeout_ms < 1 || $this->max_ttl < 0 ) {
 			throw new \InvalidArgumentException( 'Database, timeouts and WP_VALKEY_MAXTTL must not be negative.' );
 		}
+	}
+
+	/**
+	 * File shared by the PHP workers of this host that marks a recent connection failure.
+	 */
+	public function backoff_file(): string {
+		$id = md5( (string) json_encode( array( $this->mode, $this->servers, $this->database, $this->prefix ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- runs before WordPress is loaded.
+		return rtrim( sys_get_temp_dir(), '/' ) . '/valkey-object-cache-' . $id . '.down';
 	}
 
 	/**

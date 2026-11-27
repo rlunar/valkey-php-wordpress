@@ -56,11 +56,13 @@ final class Factory {
 			'advanced_config'    => $this->advanced_config(),
 			'lazy_connect'       => true,
 			'database_id'        => $c->database > 0 ? $c->database : null,
-			// Stop waiting on a failing server: open after half the requests in 10 s fail (min 20 errors).
+			// Stop waiting on a failing server: open after half the commands in 10 s fail, from 5 errors.
+			// A request stops using Valkey after its first error, so a worker sees about one error per
+			// request; with 20 the breaker never opened before a cluster failover finished (M5 soak).
 			'circuit_breaker'    => array(
 				'window_size_ms'         => 10000,
 				'failure_rate_threshold' => 0.5,
-				'min_errors'             => 20,
+				'min_errors'             => 5,
 				'open_timeout_ms'        => 5000,
 				'count_timeouts'         => true,
 				'consecutive_successes'  => 3,

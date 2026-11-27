@@ -102,6 +102,8 @@ class ObjectCache {
 	 * @param Serializer $serializer Value codec.
 	 * @param ?string    $boot_error Why the cache starts runtime-only.
 	 * @param bool       $primary_only Read from primaries in this request (read-your-writes).
+	 * @param string     $backoff    'skip': another worker saw Valkey fail moments ago, start runtime-only
+	 *                               without logging; 'probe': try Valkey and clear the marker on success.
 	 */
 	public function __construct(
 		private readonly ?Config $config,
@@ -110,9 +112,12 @@ class ObjectCache {
 		private readonly Serializer $serializer,
 		?string $boot_error = null,
 		private readonly bool $primary_only = false,
+		private string $backoff = '',
 	) {
 		if ( null !== $boot_error ) {
 			$this->fail( $boot_error );
+		} elseif ( 'skip' === $backoff ) {
+			$this->error = 'backoff: Valkey failed in another request moments ago (WP_VALKEY_BACKOFF_SECONDS)';
 		}
 		if ( null !== $config ) {
 			$this->add_global_groups( $config->global_groups );
@@ -732,7 +737,7 @@ class ObjectCache {
 		}
 		$server = is_array( $server ) ? $server : array();
 		return array(
-			'status'         => null === $this->error ? 'connected' : 'runtime-only',
+			'status'         => null === $this->error ? 'connected' : ( str_starts_with( $this->error, 'backoff:' ) ? 'runtime-only (backoff)' : 'runtime-only' ),
 			'error'          => $this->error,
 			'server'         => $server['server_name'] ?? null,
 			'version'        => $server['valkey_version'] ?? $server['redis_version'] ?? null,
@@ -767,7 +772,7 @@ class ObjectCache {
 			'read_from'      => $this->primary_only ? 'primary (read-your-writes)' : (string) $this->config?->read_from,
 			'flush'          => (string) $this->config?->flush,
 			'glide'          => (string) phpversion( 'valkey_glide' ),
-			'status'         => null === $this->error ? 'connected' : 'runtime-only',
+			'status'         => null === $this->error ? 'connected' : ( str_starts_with( $this->error, 'backoff:' ) ? 'runtime-only (backoff)' : 'runtime-only' ),
 		);
 	}
 
@@ -1058,6 +1063,10 @@ class ObjectCache {
 					return null;
 				}
 			}
+			if ( 'probe' === $this->backoff && null !== $this->config ) {
+				$this->backoff = '';
+				@unlink( $this->config->backoff_file() ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.unlink_unlink -- another worker may have removed it.
+			}
 			return $result;
 		} catch ( \Throwable $e ) {
 			if ( $tolerant && self::is_server_reply_error( $e->getMessage() ) ) {
@@ -1101,6 +1110,10 @@ class ObjectCache {
 			return;
 		}
 		$this->error = $message;
+		// Tell the other workers on this host to skip Valkey for a few seconds (see Bootstrap).
+		if ( null !== $this->config && $this->config->backoff_seconds > 0 && ! str_starts_with( $message, 'configuration:' ) ) {
+			@touch( $this->config->backoff_file() ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.file_system_operations_touch -- best effort; runs before WP_Filesystem exists.
+		}
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- one line per failing request, no secrets.
 		error_log( 'Valkey Object Cache: ' . $message . ' (using the runtime cache for the rest of this request)' );
 		if ( function_exists( 'do_action' ) ) {

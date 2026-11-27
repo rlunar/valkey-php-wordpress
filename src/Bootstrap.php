@@ -37,8 +37,32 @@ final class Bootstrap {
 			new KeySpace( $config->prefix, $blog_id ),
 			new Serializer( $config->serializer ),
 			null,
-			'primary' !== $config->read_from && self::needs_read_your_writes()
+			'primary' !== $config->read_from && self::needs_read_your_writes(),
+			self::backoff( $config )
 		);
+	}
+
+	/**
+	 * Shared backoff after a connection failure. During a failover every request that waits for a
+	 * timeout holds a PHP worker; at 100 req/s that starves the pool (M5 soak: p99 7.5 s with a 1 s
+	 * timeout, 3.8 s with 250 ms). Within WP_VALKEY_BACKOFF_SECONDS of a failure seen by any worker
+	 * on this host, requests start runtime-only, except one in WP_VALKEY_BACKOFF_PROBE, which tries
+	 * Valkey and clears the marker on success.
+	 *
+	 * @param Config $config Settings.
+	 * @return string '', 'skip' or 'probe'.
+	 */
+	public static function backoff( Config $config ): string {
+		if ( $config->backoff_seconds < 1 ) {
+			return '';
+		}
+		$file = $config->backoff_file();
+		clearstatcache( true, $file );
+		$since = @filemtime( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- missing file is the normal case.
+		if ( false === $since || time() - $since >= $config->backoff_seconds ) {
+			return '';
+		}
+		return 1 === random_int( 1, $config->backoff_probe ) ? 'probe' : 'skip';
 	}
 
 	/**
