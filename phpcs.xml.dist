@@ -11,6 +11,10 @@
 	<rule ref="WordPress">
 		<!-- PSR-4 class files under src/ (Composer autoload). -->
 		<exclude name="WordPress.Files.FileName"/>
+		<!-- PHPStan generics (list<string>, array<string,mixed>) in docblocks. -->
+		<exclude name="Squiz.Commenting.FunctionComment.IncorrectTypeHint"/>
+		<!-- Exception messages are caught and shown by WP-CLI / Site Health, which escape them. -->
+		<exclude name="WordPress.Security.EscapeOutput.ExceptionNotEscaped"/>
 	</rule>
 	<rule ref="WordPress.WP.I18n">
 		<properties>

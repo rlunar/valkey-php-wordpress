@@ -20,6 +20,14 @@ define( 'VALKEY_OBJECT_CACHE_VERSION', '0.1.0-dev' );
 define( 'VALKEY_OBJECT_CACHE_FILE', __FILE__ );
 define( 'VALKEY_OBJECT_CACHE_DIR', __DIR__ );
 
+require_once __DIR__ . '/src/autoload.php';
+
+\Valkey\ObjectCache\SiteHealth::register();
+
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	\WP_CLI::add_command( 'valkey', \Valkey\ObjectCache\Cli::class );
+}
+
 if ( ! extension_loaded( 'valkey_glide' ) ) {
 	add_action(
 		'admin_notices',

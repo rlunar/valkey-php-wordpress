@@ -1,0 +1,117 @@
+<?php
+/**
+ * Config parsing, defaults, WP_REDIS_* fallback and validation.
+ *
+ * @package Valkey\ObjectCache
+ */
+
+namespace Valkey\ObjectCache\Tests\Unit;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Valkey\ObjectCache\Config;
+
+final class ConfigTest extends TestCase {
+
+	/**
+	 * Build a config from a fake set of constants.
+	 *
+	 * @param array<string,mixed> $values Constants.
+	 */
+	private function config( array $values ): Config {
+		return Config::from_environment( static fn( string $name ): mixed => $values[ $name ] ?? null, 'wp' );
+	}
+
+	public function test_defaults(): void {
+		$c = $this->config( array() );
+		$this->assertSame( Config::MODE_STANDALONE, $c->mode );
+		$this->assertSame( array( array( 'host' => '127.0.0.1', 'port' => 6379 ) ), $c->servers );
+		$this->assertSame( 'wp', $c->prefix );
+		$this->assertSame( 'primary', $c->read_from );
+		$this->assertTrue( $c->persistent );
+		$this->assertSame( Config::FLUSH_DATABASE, $c->flush );
+		$this->assertFalse( $c->tls );
+	}
+
+	public function test_cluster_seeds_with_tls_scheme(): void {
+		$c = $this->config(
+			array(
+				'WP_VALKEY_MODE'    => 'cluster',
+				'WP_VALKEY_SERVERS' => 'tls://a.example:7000, b.example:7001',
+			)
+		);
+		$this->assertSame( Config::MODE_CLUSTER, $c->mode );
+		$this->assertTrue( $c->tls );
+		$this->assertSame( array( 'host' => 'b.example', 'port' => 7001 ), $c->servers[1] );
+	}
+
+	public function test_redis_object_cache_constants_are_used_and_ignored_ones_reported(): void {
+		$c = $this->config(
+			array(
+				'WP_REDIS_HOST'         => 'valkey',
+				'WP_REDIS_PORT'         => 6380,
+				'WP_REDIS_PASSWORD'     => array( 'app', 's3cret' ),
+				'WP_REDIS_PREFIX'       => 'site:',
+				'WP_REDIS_READ_TIMEOUT' => 0.5,
+				'WP_REDIS_IGBINARY'     => true,
+				'WP_REDIS_SENTINEL'     => 'mymaster',
+			)
+		);
+		$this->assertSame( array( array( 'host' => 'valkey', 'port' => 6380 ) ), $c->servers );
+		$this->assertSame( 'app', $c->username );
+		$this->assertSame( 's3cret', $c->password );
+		$this->assertSame( 'site', $c->prefix );
+		$this->assertSame( 500, $c->timeout_ms );
+		$this->assertSame( 'igbinary', $c->serializer );
+		$this->assertSame( array( 'WP_REDIS_SENTINEL' ), $c->ignored_settings );
+	}
+
+	public function test_valkey_constants_win_over_redis_ones(): void {
+		$c = $this->config(
+			array(
+				'WP_VALKEY_HOST' => 'new',
+				'WP_REDIS_HOST'  => 'old',
+			)
+		);
+		$this->assertSame( 'new', $c->servers[0]['host'] );
+	}
+
+	public function test_redacted_hides_password(): void {
+		$c = $this->config( array( 'WP_VALKEY_PASSWORD' => 'hunter2' ) );
+		$this->assertStringNotContainsString( 'hunter2', (string) json_encode( $c->redacted() ) );
+	}
+
+	/**
+	 * Invalid settings.
+	 *
+	 * @return array<string,array{0:array<string,mixed>,1:string}>
+	 */
+	public static function invalid(): array {
+		return array(
+			'az without zone'  => array( array( 'WP_VALKEY_READ_FROM' => 'az_affinity' ), 'WP_VALKEY_CLIENT_AZ' ),
+			'unknown read'     => array( array( 'WP_VALKEY_READ_FROM' => 'nearest' ), 'WP_VALKEY_READ_FROM' ),
+			'iam without tls'  => array( array( 'WP_VALKEY_IAM' => '{"cluster_name":"c"}', 'WP_VALKEY_USERNAME' => 'u' ), 'IAM' ),
+			'bad mode'         => array( array( 'WP_VALKEY_MODE' => 'sentinel' ), 'WP_VALKEY_MODE' ),
+			'bad serializer'   => array( array( 'WP_VALKEY_SERIALIZER' => 'json' ), 'WP_VALKEY_SERIALIZER' ),
+		);
+	}
+
+	/**
+	 * Invalid settings throw with a message naming the setting.
+	 *
+	 * @param array<string,mixed> $values   Constants.
+	 * @param string              $mentions Expected text.
+	 */
+	#[DataProvider( 'invalid' )]
+	public function test_invalid_settings_throw( array $values, string $mentions ): void {
+		$this->expectException( \InvalidArgumentException::class );
+		$this->expectExceptionMessage( $mentions );
+		$this->config( $values );
+	}
+
+	public function test_parse_address_variants(): void {
+		$this->assertSame( array( 'host' => '::1', 'port' => 7000, 'tls' => false ), Config::parse_address( '[::1]:7000' ) );
+		$this->assertSame( array( 'host' => 'h', 'port' => 6379, 'tls' => true ), Config::parse_address( 'valkeys://h' ) );
+		$this->assertSame( array( 'host' => 'h', 'port' => 1, 'tls' => false ), Config::parse_address( 'tcp://h:1/0' ) );
+	}
+}
