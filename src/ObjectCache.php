@@ -642,6 +642,15 @@ class ObjectCache {
 	}
 
 	/**
+	 * Delete every key matching a pattern (cluster-wide SCAN + batched UNLINK), for maintenance.
+	 *
+	 * @param string $pattern Glob pattern.
+	 */
+	public function delete_matching( string $pattern ): bool {
+		return $this->unlink_matching( $pattern );
+	}
+
+	/**
 	 * Key patterns for maintenance (current blog scope unless $all_blogs).
 	 *
 	 * @param ?string $group     Group, or null for everything under the prefix.
@@ -649,6 +658,63 @@ class ObjectCache {
 	 */
 	public function pattern( ?string $group = null, bool $all_blogs = true ): string {
 		return null === $group ? $this->keys->prefix_pattern() : $this->keys->group_pattern( $this->group( $group ), $all_blogs );
+	}
+
+	/**
+	 * Per-node facts for Site Health, the admin page and `wp valkey nodes`.
+	 *
+	 * GLIDE returns multi-node INFO as a flat list alternating [host => port] and the INFO array.
+	 *
+	 * @return list<array{address:string,role:string,zone:string,version:string,maxmemory_policy:string,maxmemory:int,used_memory:int,evicted_keys:int}>|null
+	 */
+	public function nodes(): ?array {
+		if ( null !== $this->error || null === $this->config ) {
+			return null;
+		}
+		$sections = array( 'server', 'memory', 'stats', 'replication' );
+		if ( Config::MODE_CLUSTER === $this->config->mode ) {
+			$reply   = $this->call( fn( $c ) => $c->info( 'allNodes', ...$sections ) );
+			$entries = array();
+			if ( is_array( $reply ) ) {
+				$reply = array_values( $reply );
+				$size  = count( $reply );
+				for ( $i = 0; $i + 1 < $size; $i += 2 ) {
+					$address = is_array( $reply[ $i ] ) ? (string) array_key_first( $reply[ $i ] ) . ':' . (string) reset( $reply[ $i ] ) : (string) $reply[ $i ];
+					if ( is_array( $reply[ $i + 1 ] ) ) {
+						$entries[ $address ] = $reply[ $i + 1 ];
+					}
+				}
+			}
+		} else {
+			$reply   = $this->call( fn( $c ) => $c->info( ...$sections ) );
+			$server  = $this->config->servers[0];
+			$entries = is_array( $reply ) ? array( $server['host'] . ':' . $server['port'] => $reply ) : array();
+		}
+		if ( null !== $this->error() ) { // call() may have failed above.
+			return null;
+		}
+		$nodes = array();
+		foreach ( $entries as $address => $i ) {
+			$nodes[] = array(
+				'address'          => (string) $address,
+				'role'             => 'master' === ( $i['role'] ?? '' ) ? 'primary' : 'replica',
+				'zone'             => (string) ( $i['availability_zone'] ?? '' ),
+				'version'          => (string) ( $i['valkey_version'] ?? $i['redis_version'] ?? '' ),
+				'maxmemory_policy' => (string) ( $i['maxmemory_policy'] ?? '' ),
+				'maxmemory'        => (int) ( $i['maxmemory'] ?? 0 ),
+				'used_memory'      => (int) ( $i['used_memory'] ?? 0 ),
+				'evicted_keys'     => (int) ( $i['evicted_keys'] ?? 0 ),
+			);
+		}
+		usort( $nodes, static fn( $a, $b ): int => array( $a['role'], $a['address'] ) <=> array( $b['role'], $b['address'] ) );
+		return $nodes;
+	}
+
+	/**
+	 * Configuration in use (null when the configuration was invalid).
+	 */
+	public function config(): ?Config {
+		return $this->config;
 	}
 
 	/**
@@ -683,6 +749,25 @@ class ObjectCache {
 			'time_ms'        => round( $this->io['time'] * 1000, 2 ),
 			'config'         => $this->config?->redacted(),
 			'ignored_config' => $this->config->ignored_settings ?? array(),
+		);
+	}
+
+	/**
+	 * Stats shown by Query Monitor's object cache panel (scalar values only; no server calls).
+	 *
+	 * @return array<string,int|float|string>
+	 */
+	public function getStats(): array { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- name read by Query Monitor.
+		return array(
+			'cache_hits'     => $this->cache_hits,
+			'cache_misses'   => $this->cache_misses,
+			'valkey_calls'   => $this->io['calls'],
+			'valkey_time_ms' => round( $this->io['time'] * 1000, 2 ),
+			'mode'           => (string) $this->config?->mode,
+			'read_from'      => $this->primary_only ? 'primary (read-your-writes)' : (string) $this->config?->read_from,
+			'flush'          => (string) $this->config?->flush,
+			'glide'          => (string) phpversion( 'valkey_glide' ),
+			'status'         => null === $this->error ? 'connected' : 'runtime-only',
 		);
 	}
 

@@ -25,6 +25,10 @@ require_once __DIR__ . '/src/functions.php';
 
 \Valkey\ObjectCache\SiteHealth::register();
 
+if ( is_admin() ) {
+	\Valkey\ObjectCache\Admin::register();
+}
+
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
 	\WP_CLI::add_command( 'valkey', \Valkey\ObjectCache\Cli::class );
 }

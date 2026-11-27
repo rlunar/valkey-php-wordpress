@@ -17,7 +17,7 @@ Status: **draft (0.1.0-dev)**. It implements the full object cache contract for 
 - **Locks and compare-and-set** for plugins: `valkey_cache_lock()` / `valkey_cache_unlock()` (`SET NX EX` + `DELIFEQ`, with a Lua fallback before Valkey 9.0) and `valkey_cache_cas()` (`SET IFEQ`, Valkey 8.1+). Locks live outside groups, so flushes never release them.
 - **OpenTelemetry** traces and metrics from GLIDE (`WP_VALKEY_OTEL_*`).
 - TLS, ACL users, IAM authentication (ElastiCache / MemoryDB). Clients identify as `valkey-object-cache(WordPress/x.y.z)` in `CLIENT LIST`.
-- Type-preserving values: integers are stored raw so `incr`/`decr` stay atomic. It reads values written by Redis Object Cache, so migrating keeps the cache warm.
+- Type-preserving values: integers are stored raw so `incr`/`decr` stay atomic. Values written by Redis Object Cache decode correctly. Its key layout differs, though, so the cache starts cold after migrating.
 - Graceful failure: the first error switches the rest of the request to the runtime cache and logs one line. It never calls `wp_die()`.
 - Reads the existing `WP_REDIS_*` settings when no `WP_VALKEY_*` setting is present, and reports the ones it ignores.
 
@@ -37,7 +37,18 @@ wp valkey enable          # copies drop-in/object-cache.php to wp-content/ (neve
 wp valkey status
 ```
 
-`wp valkey disable` removes the drop-in. `wp valkey flush [--group=<group>]` flushes everything, or one group. `wp valkey keys [--group=<group>]` counts keys with a cluster-wide scan.
+`wp valkey disable` removes the drop-in. `wp valkey flush [--group=<group>]` flushes everything, or one group. `wp valkey keys [--group=<group>]` counts keys with a cluster-wide scan. `wp valkey nodes` lists servers with role, zone, version, memory and eviction, plus findings.
+
+The admin page is **Tools > Valkey Object Cache** (Network Admin > Settings on multisite). It shows status, nodes and findings, with enable, disable and flush buttons. Site Health gets a test (zone match, eviction policy, evictions, version skew, ignored settings) and an Info section.
+
+### From Redis Object Cache
+
+```bash
+wp valkey migrate-from-redis-cache --dry-run
+wp valkey migrate-from-redis-cache --delete-old-keys
+```
+
+This reuses the `WP_REDIS_*` settings. It deactivates Redis Object Cache without its deactivation hook, which runs `FLUSHDB`, and replaces its drop-in. `--delete-old-keys` removes the keys Redis Object Cache wrote (they have no TTL by default). The cache starts cold because the key layouts differ.
 
 ## Settings
 

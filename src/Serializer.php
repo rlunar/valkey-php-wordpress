@@ -14,7 +14,9 @@ namespace Valkey\ObjectCache;
  * - everything else -> "\0P" + serialize(), or "\0I" + igbinary_serialize().
  *
  * Decoding also understands values written by Redis Object Cache (no marker): integers,
- * PHP-serialized strings and plain strings, so migrating keeps the cache warm.
+ * PHP-serialized strings and plain strings. Its key layout differs ({salt}{blog prefix}:group:key),
+ * so after a migration the cache starts cold except where the layouts coincide (multisite
+ * non-global groups); decoding old values keeps those hits correct instead of corrupt.
  */
 final class Serializer {
 

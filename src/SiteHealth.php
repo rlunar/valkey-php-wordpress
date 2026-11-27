@@ -8,7 +8,7 @@
 namespace Valkey\ObjectCache;
 
 /**
- * Adds Valkey to core's object cache suggestions and a status test.
+ * Adds Valkey to core's object cache suggestions, a status test and a debug info section.
  */
 final class SiteHealth {
 
@@ -35,68 +35,95 @@ final class SiteHealth {
 				return $tests;
 			}
 		);
+		add_filter( 'debug_information', array( self::class, 'debug_information' ) );
 	}
 
 	/**
-	 * The test result.
+	 * The Site Health test.
 	 *
 	 * @return array<string,mixed>
 	 */
 	public static function test(): array {
-		$dropin = DropIn::create()->status();
-		$cache  = $GLOBALS['wp_object_cache'] ?? null;
-		$result = array(
-			'label'       => __( 'Valkey object cache is working', 'valkey-object-cache' ),
-			'status'      => 'good',
+		$cache    = self::cache();
+		$dropin   = DropIn::create()->status();
+		$findings = DropIn::STATUS_VALID === $dropin || null !== $cache
+			? Health::findings( $cache, $cache?->nodes() )
+			: array(
+				array(
+					'status'  => Health::RECOMMENDED,
+					'message' => sprintf( 'Drop-in status: %s. Run `wp valkey enable` or use Tools > Valkey Object Cache.', $dropin ),
+				),
+			);
+		$status   = Health::worst( $findings );
+		$labels   = array(
+			Health::GOOD        => __( 'Valkey object cache is working', 'valkey-object-cache' ),
+			Health::RECOMMENDED => __( 'Valkey object cache needs attention', 'valkey-object-cache' ),
+			Health::CRITICAL    => __( 'Valkey object cache has a problem', 'valkey-object-cache' ),
+		);
+		$html     = '';
+		foreach ( $findings as $finding ) {
+			$html .= '<p>' . esc_html( $finding['message'] ) . '</p>';
+		}
+		return array(
+			'label'       => $labels[ $status ],
+			'status'      => $status,
 			'badge'       => array(
 				'label' => __( 'Performance', 'valkey-object-cache' ),
-				'color' => 'blue',
+				'color' => Health::CRITICAL === $status ? 'red' : 'blue',
 			),
-			'description' => '',
+			'description' => $html,
+			'actions'     => sprintf( '<p><a href="%s">%s</a></p>', esc_url( Admin::url() ), esc_html__( 'Open Valkey Object Cache', 'valkey-object-cache' ) ),
 			'test'        => 'valkey_object_cache',
 		);
+	}
 
-		if ( DropIn::STATUS_VALID !== $dropin || ! $cache instanceof ObjectCache ) {
-			$result['status']      = 'recommended';
-			$result['label']       = __( 'Valkey object cache is not active', 'valkey-object-cache' );
-			$result['description'] = '<p>' . esc_html(
-				sprintf(
-					/* translators: %s: drop-in status */
-					__( 'Drop-in status: %s. Run `wp valkey enable`.', 'valkey-object-cache' ),
-					$dropin
-				)
-			) . '</p>';
-			return $result;
+	/**
+	 * Site Health > Info section (copied into support requests; no secrets).
+	 *
+	 * @param array<string,mixed> $info Sections.
+	 * @return array<string,mixed>
+	 */
+	public static function debug_information( $info ) {
+		$cache  = self::cache();
+		$fields = array(
+			'drop_in' => array(
+				'label' => 'Drop-in',
+				'value' => DropIn::create()->status(),
+			),
+			'glide'   => array(
+				'label' => 'Valkey GLIDE PHP',
+				'value' => (string) phpversion( 'valkey_glide' ),
+			),
+		);
+		if ( null !== $cache ) {
+			foreach ( $cache->info() as $key => $value ) {
+				if ( in_array( $key, array( 'config', 'hits', 'misses', 'calls', 'time_ms' ), true ) ) {
+					continue;
+				}
+				$fields[ $key ] = array(
+					'label' => $key,
+					'value' => is_scalar( $value ) || null === $value ? (string) var_export( $value, true ) : (string) wp_json_encode( $value ), // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- debug output.
+				);
+			}
+			foreach ( (array) $cache->config()?->redacted() as $key => $value ) {
+				$fields[ 'config_' . $key ] = array(
+					'label' => 'config.' . $key,
+					'value' => (string) wp_json_encode( $value ),
+				);
+			}
 		}
+		$info['valkey-object-cache'] = array(
+			'label'  => 'Valkey Object Cache',
+			'fields' => $fields,
+		);
+		return $info;
+	}
 
-		$info = $cache->info();
-		if ( null !== $info['error'] ) {
-			$result['status']      = 'critical';
-			$result['label']       = __( 'Valkey object cache is not connected', 'valkey-object-cache' );
-			$result['description'] = '<p>' . esc_html( (string) $info['error'] ) . '</p>';
-			return $result;
-		}
-
-		$result['description'] = '<p>' . esc_html(
-			sprintf(
-				/* translators: 1: server name, 2: version, 3: mode, 4: GLIDE version */
-				__( 'Connected to %1$s %2$s (%3$s) with Valkey GLIDE PHP %4$s.', 'valkey-object-cache' ),
-				(string) ( $info['server'] ?? 'unknown' ),
-				(string) ( $info['version'] ?? '' ),
-				(string) ( $info['mode'] ?? '' ),
-				(string) ( $info['glide'] ?? '' )
-			)
-		) . '</p>';
-		if ( array() !== $info['ignored_config'] ) {
-			$result['status']       = 'recommended';
-			$result['description'] .= '<p>' . esc_html(
-				sprintf(
-					/* translators: %s: constant names */
-					__( 'These settings have no effect with Valkey Object Cache: %s', 'valkey-object-cache' ),
-					implode( ', ', (array) $info['ignored_config'] )
-				)
-			) . '</p>';
-		}
-		return $result;
+	/**
+	 * The active cache, if it is ours.
+	 */
+	private static function cache(): ?ObjectCache {
+		$cache = $GLOBALS['wp_object_cache'] ?? null;
+		return $cache instanceof ObjectCache ? $cache : null;
 	}
 }
