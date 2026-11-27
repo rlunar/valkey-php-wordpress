@@ -90,6 +90,36 @@ final class Factory {
 	}
 
 	/**
+	 * A short-lived standalone client for one node (diagnostics: INFO from a replica).
+	 *
+	 * @param string $host Node address.
+	 * @param int    $port Port.
+	 * @throws \ValkeyGlideException When the node cannot be reached.
+	 */
+	public function create_for_node( string $host, int $port ): \ValkeyGlide {
+		$args   = array_filter(
+			array(
+				'addresses'           => array(
+					array(
+						'host' => $host,
+						'port' => $port,
+					),
+				),
+				'use_tls'             => $this->config->tls,
+				'credentials'         => $this->credentials(),
+				'request_timeout'     => $this->config->timeout_ms,
+				'advanced_config'     => $this->advanced_config(),
+				'node_discovery_mode' => \ValkeyGlide::NODE_DISCOVERY_MODE_STATIC, // This node only, no role check.
+				'lib_name'            => self::LIB_NAME,
+			),
+			static fn( $v ): bool => null !== $v
+		);
+		$client = new \ValkeyGlide();
+		$client->connect( ...$args );
+		return $client;
+	}
+
+	/**
 	 * Credentials array for GLIDE.
 	 *
 	 * @return ?array<string,mixed>

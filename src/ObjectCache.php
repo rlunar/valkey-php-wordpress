@@ -694,12 +694,22 @@ class ObjectCache {
 			$reply   = $this->call( fn( $c ) => $c->info( ...$sections ) );
 			$server  = $this->config->servers[0];
 			$entries = is_array( $reply ) ? array( $server['host'] . ':' . $server['port'] => $reply ) : array();
+			// Standalone replicas are listed by the primary (slaveN: ip=..,port=..); ask each one directly.
+			foreach ( is_array( $reply ) ? $reply : array() as $field => $value ) {
+				if ( ! preg_match( '/^slave\d+$/', (string) $field ) || ! preg_match( '/ip=([^,]+),port=(\d+)/', (string) $value, $m ) ) {
+					continue;
+				}
+				$entries[ $m[1] . ':' . $m[2] ] = $this->replica_info( $m[1], (int) $m[2], $sections );
+			}
 		}
 		if ( null !== $this->error() ) { // call() may have failed above.
 			return null;
 		}
 		$nodes = array();
 		foreach ( $entries as $address => $i ) {
+			if ( ! is_array( $i ) ) {
+				continue;
+			}
 			$nodes[] = array(
 				'address'          => (string) $address,
 				'role'             => 'master' === ( $i['role'] ?? '' ) ? 'primary' : 'replica',
@@ -713,6 +723,28 @@ class ObjectCache {
 		}
 		usort( $nodes, static fn( $a, $b ): int => array( $a['role'], $a['address'] ) <=> array( $b['role'], $b['address'] ) );
 		return $nodes;
+	}
+
+	/**
+	 * INFO from one standalone replica, through a short-lived client (diagnostics only).
+	 *
+	 * @param string       $host     Replica address.
+	 * @param int          $port     Port.
+	 * @param list<string> $sections INFO sections.
+	 * @return ?array<string,mixed>
+	 */
+	private function replica_info( string $host, int $port, array $sections ): ?array {
+		if ( null === $this->factory ) {
+			return null;
+		}
+		try {
+			$client = $this->factory->create_for_node( $host, $port );
+			$info   = $client->info( ...$sections );
+			$client->close();
+			return is_array( $info ) ? $info : null;
+		} catch ( \Throwable $e ) {
+			return null; // Diagnostics must not fail the request.
+		}
 	}
 
 	/**
