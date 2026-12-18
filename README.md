@@ -64,7 +64,7 @@ Set them in `wp-config.php` with `define()`, or as environment variables with th
 | `WP_VALKEY_USERNAME`, `WP_VALKEY_PASSWORD` | | ACL user and password |
 | `WP_VALKEY_IAM` | | IAM for ElastiCache/MemoryDB: `{"cluster_name":..,"region":..,"service":"elasticache"}` (needs TLS and username) |
 | `WP_VALKEY_DATABASE` | `0` | Database number (cluster: Valkey 9.0+ with `cluster-databases > 1`) |
-| `WP_VALKEY_PREFIX` | `$table_prefix` without `_` | Key prefix: keys are `{prefix}:{blog or g}:{group}:{key}` |
+| `WP_VALKEY_PREFIX` | `WP_CACHE_KEY_SALT` + `$table_prefix` without `_` | Key prefix: keys are `{prefix}:{blog or g}:{group}:{key}`. Sites that share a Valkey database need different prefixes: set this, or `WP_CACHE_KEY_SALT` |
 | `WP_VALKEY_READ_FROM` | `primary` | `primary`, `prefer_replica`, `az_affinity`, `az_affinity_replicas_and_primary`, `az_affinity_all_nodes` |
 | `WP_VALKEY_CLIENT_AZ` | | This web server's zone, e.g. `use1-az1` (required for `az_affinity*`) |
 | `WP_VALKEY_PERSISTENT` | `true` | Keep the client in the PHP-FPM worker between requests |

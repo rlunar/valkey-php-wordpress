@@ -191,4 +191,16 @@ final class ConfigTest extends TestCase {
 		$this->expectExceptionMessage( $message );
 		$this->config( $values );
 	}
+
+	public function test_cache_key_salt_prefixes_the_table_prefix(): void {
+		$this->assertSame( 'site-a:wp', $this->config( array( 'WP_CACHE_KEY_SALT' => ' site-a: ' ) )->prefix );
+		$this->assertSame( 'wp', $this->config( array( 'WP_CACHE_KEY_SALT' => array( 'not', 'scalar' ) ) )->prefix );
+		$explicit = $this->config(
+			array(
+				'WP_CACHE_KEY_SALT' => 'site-a:',
+				'WP_VALKEY_PREFIX'  => 'shop',
+			)
+		);
+		$this->assertSame( 'shop', $explicit->prefix );
+	}
 }

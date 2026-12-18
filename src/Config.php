@@ -183,7 +183,7 @@ final class Config {
 			password: null === $password || '' === $password ? null : (string) $password,
 			iam: is_array( $iam ) ? $iam : null,
 			database: (int) ( $get( 'DATABASE' ) ?? 0 ),
-			prefix: rtrim( (string) ( $get( 'PREFIX' ) ?? $default_prefix ), ':' ),
+			prefix: rtrim( (string) ( $get( 'PREFIX' ) ?? self::salt( $lookup ) . $default_prefix ), ':' ),
 			read_from: $read_from,
 			client_az: $client_az,
 			timeout_ms: (int) $timeout,
@@ -351,6 +351,18 @@ final class Config {
 			'sample_percentage' => (int) ( $get( 'OTEL_SAMPLE' ) ?? 1 ),
 			'flush_interval_ms' => (int) ( $get( 'OTEL_FLUSH_INTERVAL_MS' ) ?? 5000 ),
 		);
+	}
+
+	/**
+	 * WP_CACHE_KEY_SALT, the core convention for telling sites apart in a shared cache. Used only when
+	 * no explicit prefix is set; without it, two sites with the same $table_prefix on one Valkey
+	 * database would read each other's cache.
+	 *
+	 * @param callable(string):mixed $lookup Setting lookup.
+	 */
+	private static function salt( callable $lookup ): string {
+		$salt = $lookup( 'WP_CACHE_KEY_SALT' );
+		return is_scalar( $salt ) ? trim( (string) $salt ) : '';
 	}
 
 	/**
