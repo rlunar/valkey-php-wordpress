@@ -60,6 +60,7 @@ Set them in `wp-config.php` with `define()`, or as environment variables with th
 | `WP_VALKEY_SERVERS` | `127.0.0.1:6379` | Seed addresses, a list or comma string: `host:port`, `tls://host:port`, `[::1]:6379` |
 | `WP_VALKEY_HOST`, `WP_VALKEY_PORT` | | Single server (instead of `SERVERS`) |
 | `WP_VALKEY_TLS`, `WP_VALKEY_TLS_VERIFY` | `false`, `true` | TLS, certificate verification |
+| `WP_VALKEY_TLS_CA_FILE` | system roots | PEM file with the CA that signed the server certificate (private CAs). Falls back to `cafile` in `WP_REDIS_SSL_CONTEXT` |
 | `WP_VALKEY_USERNAME`, `WP_VALKEY_PASSWORD` | | ACL user and password |
 | `WP_VALKEY_IAM` | | IAM for ElastiCache/MemoryDB: `{"cluster_name":..,"region":..,"service":"elasticache"}` (needs TLS and username) |
 | `WP_VALKEY_DATABASE` | `0` | Database number (cluster: Valkey 9.0+ with `cluster-databases > 1`) |

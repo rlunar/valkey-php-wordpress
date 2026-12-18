@@ -144,4 +144,51 @@ final class ConfigTest extends TestCase {
 		$this->assertSame( array( 'host' => 'h', 'port' => 6379, 'tls' => true ), Config::parse_address( 'valkeys://h' ) );
 		$this->assertSame( array( 'host' => 'h', 'port' => 1, 'tls' => false ), Config::parse_address( 'tcp://h:1/0' ) );
 	}
+
+	public function test_tls_ca_file(): void {
+		$ca = (string) tempnam( sys_get_temp_dir(), 'vkoc-ca' );
+		file_put_contents( $ca, "-----BEGIN CERTIFICATE-----\n" );
+		try {
+			$c = $this->config(
+				array(
+					'WP_VALKEY_SERVERS'     => 'tls://valkey:6379',
+					'WP_VALKEY_TLS_CA_FILE' => " $ca ",
+				)
+			);
+			$this->assertSame( $ca, $c->tls_ca_file );
+			$this->assertTrue( $c->tls_verify );
+			$redis = $this->config(
+				array(
+					'WP_VALKEY_TLS'        => true,
+					'WP_REDIS_SSL_CONTEXT' => array( 'cafile' => $ca ),
+				)
+			);
+			$this->assertSame( $ca, $redis->tls_ca_file );
+		} finally {
+			unlink( $ca );
+		}
+		$this->assertNull( $this->config( array() )->tls_ca_file );
+	}
+
+	/** @return array<string,array{array<string,mixed>,string}> */
+	public static function invalid_tls_ca(): array {
+		return array(
+			'without TLS'  => array( array( 'WP_VALKEY_TLS_CA_FILE' => __FILE__ ), 'TLS is off' ),
+			'missing file' => array(
+				array(
+					'WP_VALKEY_TLS'         => true,
+					'WP_VALKEY_TLS_CA_FILE' => '/nonexistent/ca.pem',
+				),
+				'not a readable file',
+			),
+		);
+	}
+
+	/** @param array<string,mixed> $values Constants. */
+	#[DataProvider( 'invalid_tls_ca' )]
+	public function test_invalid_tls_ca_file( array $values, string $message ): void {
+		$this->expectException( \InvalidArgumentException::class );
+		$this->expectExceptionMessage( $message );
+		$this->config( $values );
+	}
 }

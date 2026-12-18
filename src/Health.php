@@ -71,6 +71,13 @@ final class Health {
 			$out[] = self::item( self::RECOMMENDED, 'Nodes run different versions: ' . implode( ', ', $versions ) . '.' );
 		}
 
+		// Transport security: a password over plain TCP, or TLS that does not check whose server it is.
+		if ( ! $config->tls && ( null !== $config->password || null !== $config->username ) ) {
+			$out[] = self::item( self::RECOMMENDED, 'The Valkey password is sent without TLS. Turn on TLS (WP_VALKEY_TLS, tls:// addresses) unless the connection never leaves this host.' );
+		} elseif ( $config->tls && ! $config->tls_verify ) {
+			$out[] = self::item( self::RECOMMENDED, 'TLS is on but the server certificate is not verified (WP_VALKEY_TLS_VERIFY=false), so another host could pose as Valkey and receive the password. For a private CA, set WP_VALKEY_TLS_CA_FILE and remove WP_VALKEY_TLS_VERIFY.' );
+		}
+
 		$ignored = $config->ignored_settings;
 		if ( array() !== $ignored ) {
 			$out[] = self::item( self::RECOMMENDED, 'These settings have no effect with Valkey Object Cache: ' . implode( ', ', $ignored ) . '.' );

@@ -58,6 +58,7 @@ final class Config {
 	 * @param ?array<string,mixed>              $otel               OpenTelemetry: traces_endpoint, metrics_endpoint, sample_percentage, flush_interval_ms.
 	 * @param int                               $backoff_seconds    After a connection error or timeout, start requests runtime-only for this long (0: off).
 	 * @param int                               $backoff_probe      During backoff, one request in this many still tries Valkey.
+	 * @param ?string                           $tls_ca_file        PEM file with the CA certificate(s) to verify the server against (default: system roots).
 	 */
 	public function __construct(
 		public readonly string $mode,
@@ -85,6 +86,7 @@ final class Config {
 		public readonly ?array $otel = null,
 		public readonly int $backoff_seconds = 5,
 		public readonly int $backoff_probe = 20,
+		public readonly ?string $tls_ca_file = null,
 	) {}
 
 	/**
@@ -162,6 +164,14 @@ final class Config {
 		$timeout = $lookup( 'WP_VALKEY_TIMEOUT_MS' ) ?? self::seconds_to_ms( $lookup( 'WP_REDIS_READ_TIMEOUT' ) ) ?? 250;
 		$connect = $lookup( 'WP_VALKEY_CONNECT_TIMEOUT_MS' ) ?? self::seconds_to_ms( $lookup( 'WP_REDIS_TIMEOUT' ) ) ?? 1000;
 
+		// CA file: WP_VALKEY_TLS_CA_FILE, or the cafile of Redis Object Cache's WP_REDIS_SSL_CONTEXT.
+		$tls_ca      = $lookup( 'WP_VALKEY_TLS_CA_FILE' );
+		$ssl_context = $lookup( 'WP_REDIS_SSL_CONTEXT' );
+		if ( null === $tls_ca && is_array( $ssl_context ) && isset( $ssl_context['cafile'] ) ) {
+			$tls_ca = $ssl_context['cafile'];
+		}
+		$tls_ca = null === $tls_ca || '' === trim( (string) $tls_ca ) ? null : trim( (string) $tls_ca );
+
 		$serializer = strtolower( (string) ( $lookup( 'WP_VALKEY_SERIALIZER' ) ?? ( self::bool( $lookup( 'WP_REDIS_IGBINARY' ) ) ? 'igbinary' : 'php' ) ) );
 
 		$config = new self(
@@ -190,6 +200,7 @@ final class Config {
 			otel: self::otel( $get ),
 			backoff_seconds: (int) ( $get( 'BACKOFF_SECONDS' ) ?? 5 ),
 			backoff_probe: (int) ( $get( 'BACKOFF_PROBE' ) ?? 20 ),
+			tls_ca_file: $tls_ca,
 		);
 		$config->validate();
 		return $config;
@@ -215,6 +226,12 @@ final class Config {
 		}
 		if ( null !== $this->iam && ( ! $this->tls || null === $this->username ) ) {
 			throw new \InvalidArgumentException( 'IAM authentication needs TLS and WP_VALKEY_USERNAME.' );
+		}
+		if ( null !== $this->tls_ca_file && ! $this->tls ) {
+			throw new \InvalidArgumentException( 'WP_VALKEY_TLS_CA_FILE is set but TLS is off: set WP_VALKEY_TLS or use tls:// addresses.' );
+		}
+		if ( null !== $this->tls_ca_file && ! is_readable( $this->tls_ca_file ) ) {
+			throw new \InvalidArgumentException( 'WP_VALKEY_TLS_CA_FILE ' . $this->tls_ca_file . ' is not a readable file.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text; escaped where displayed (Admin::notices uses esc_html).
 		}
 		if ( ! in_array( $this->serializer, array( 'php', 'igbinary' ), true ) ) {
 			throw new \InvalidArgumentException( 'WP_VALKEY_SERIALIZER must be "php" or "igbinary".' );

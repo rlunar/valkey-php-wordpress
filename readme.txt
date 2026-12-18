@@ -20,7 +20,7 @@ Valkey Object Cache stores the WordPress object cache in [Valkey](https://valkey
 * **Fewer commands per page:** 28% fewer than Redis Object Cache 3.0.1 on a standalone server and 22% fewer on a cluster, measured on the same pages.
 * **Failover-safe.** A 250 ms request timeout and a short host-wide backoff keep PHP workers free when a node goes away. A failed request falls back to the runtime cache and never calls `wp_die()`.
 * **Locks and compare-and-set** for plugins: `valkey_cache_lock()`, `valkey_cache_unlock()`, `valkey_cache_cas()`.
-* TLS, ACL users, IAM authentication, numbered databases in cluster mode (Valkey 9.0+), OpenTelemetry traces and metrics from GLIDE.
+* TLS with certificate verification (system roots or your own CA: `WP_VALKEY_TLS_CA_FILE`), ACL users, IAM authentication, numbered databases in cluster mode (Valkey 9.0+), OpenTelemetry traces and metrics from GLIDE.
 * WP-CLI commands (`wp valkey status|enable|disable|flush|keys|nodes|migrate-from-redis-cache`), an admin page under Tools, Site Health checks, and Query Monitor statistics.
 
 Configuration lives in `wp-config.php` or the environment (`WP_VALKEY_*`). Existing `WP_REDIS_*` settings are read when no `WP_VALKEY_*` setting is present.

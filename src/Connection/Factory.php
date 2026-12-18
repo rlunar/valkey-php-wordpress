@@ -159,6 +159,12 @@ final class Factory {
 		$advanced = array( 'connection_timeout' => $this->config->connect_timeout_ms );
 		if ( $this->config->tls && ! $this->config->tls_verify ) {
 			$advanced['tls_config'] = array( 'use_insecure_tls' => true );
+		} elseif ( $this->config->tls && null !== $this->config->tls_ca_file ) {
+			// Verify against this CA instead of the system roots (private or self-managed CAs).
+			$pem = (string) file_get_contents( $this->config->tls_ca_file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file; runs before WP_Filesystem exists.
+			if ( '' !== $pem ) {
+				$advanced['tls_config'] = array( 'root_certs' => $pem );
+			}
 		}
 		if ( null !== $this->config->otel ) {
 			$advanced['otel'] = OtelConfig::from_settings( $this->config->otel );
