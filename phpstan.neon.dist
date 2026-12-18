@@ -4,6 +4,7 @@ parameters:
     level: 8
     paths:
         - valkey-object-cache.php
+        - uninstall.php
         - src
         - drop-in
     scanFiles:

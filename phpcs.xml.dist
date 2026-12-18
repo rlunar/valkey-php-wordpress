@@ -2,6 +2,7 @@
 <ruleset name="valkey-object-cache">
 	<description>WordPress Coding Standards for Valkey Object Cache.</description>
 	<file>valkey-object-cache.php</file>
+	<file>uninstall.php</file>
 	<file>src</file>
 	<file>drop-in</file>
 	<arg name="extensions" value="php"/>

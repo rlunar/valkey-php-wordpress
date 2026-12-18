@@ -69,4 +69,21 @@ final class DropInTest extends TestCase {
 		$dropin = new DropIn( $root . '/drop-in/object-cache.php', $root . '/drop-in/object-cache.php' );
 		$this->assertSame( DropIn::STATUS_VALID, $dropin->status() );
 	}
+
+	public function test_deactivation_removes_own_drop_in(): void {
+		$dropin = $this->dropin( 'https://github.com/rlunar/valkey-php-wordpress', '0.0.9' );
+		$this->assertTrue( DropIn::on_deactivate( false, $dropin ) );
+		$this->assertSame( DropIn::STATUS_MISSING, $dropin->status() );
+	}
+
+	public function test_deactivation_keeps_foreign_drop_in(): void {
+		$dropin = $this->dropin( 'https://wordpress.org/plugins/redis-cache/' );
+		$this->assertFalse( DropIn::on_deactivate( true, $dropin ) );
+		$this->assertSame( DropIn::STATUS_FOREIGN, $dropin->status() );
+	}
+
+	public function test_deactivation_without_drop_in_is_a_no_op(): void {
+		$source = $this->write( 'source.php', 'https://github.com/rlunar/valkey-php-wordpress', '0.1.0' );
+		$this->assertFalse( DropIn::on_deactivate( false, new DropIn( $source, $this->dir . '/none.php' ) ) );
+	}
 }

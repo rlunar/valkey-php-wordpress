@@ -106,6 +106,34 @@ final class DropIn {
 	}
 
 	/**
+	 * Deactivation (and uninstall): remove our drop-in, so a deactivated plugin no longer serves the
+	 * cache. On multisite the drop-in serves every site, so only a network-wide deactivation removes it.
+	 * Never flushes Valkey; leaves another plugin's drop-in and deploy-managed files (DISALLOW_FILE_MODS) alone.
+	 *
+	 * @param bool  $network_wide Deactivated for the whole network (multisite).
+	 * @param ?self $dropin       Drop-in to act on (default: wp-content/object-cache.php).
+	 * @return bool Whether the drop-in was removed.
+	 */
+	public static function on_deactivate( bool $network_wide = false, ?self $dropin = null ): bool {
+		if ( ( function_exists( 'is_multisite' ) && is_multisite() && ! $network_wide )
+			|| ( function_exists( 'wp_is_file_mod_allowed' ) && ! wp_is_file_mod_allowed( 'valkey_object_cache_dropin' ) ) ) {
+			return false;
+		}
+		$dropin ??= self::create();
+		if ( ! in_array( $dropin->status(), array( self::STATUS_VALID, self::STATUS_OUTDATED ), true ) ) {
+			return false;
+		}
+		try {
+			$dropin->remove();
+		} catch ( \RuntimeException $e ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- no screen to report to during deactivation.
+			error_log( 'Valkey Object Cache: ' . $e->getMessage() );
+			return false;
+		}
+		return true;
+	}
+
+	/**
 	 * Read the header block of a drop-in.
 	 *
 	 * @param string $file File.

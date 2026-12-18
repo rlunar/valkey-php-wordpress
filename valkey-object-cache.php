@@ -25,6 +25,14 @@ require_once __DIR__ . '/src/functions.php';
 
 \Valkey\ObjectCache\SiteHealth::register();
 
+// Deactivating the plugin turns the persistent cache off: remove our drop-in (never flushes Valkey).
+register_deactivation_hook(
+	__FILE__,
+	static function ( $network_wide ): void {
+		\Valkey\ObjectCache\DropIn::on_deactivate( (bool) $network_wide );
+	}
+);
+
 if ( is_admin() ) {
 	\Valkey\ObjectCache\Admin::register();
 }
