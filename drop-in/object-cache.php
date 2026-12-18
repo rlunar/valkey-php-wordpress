@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: Valkey Object Cache Drop-In
- * Plugin URI:  https://github.com/valkey-io/valkey-wordpress
+ * Plugin URI:  https://github.com/rlunar/valkey-php-wordpress
  * Description: Persistent object cache for Valkey through Valkey GLIDE PHP. Installed by the Valkey Object Cache plugin.
  * Version:     0.1.0
  * License:     GPL-2.0-or-later

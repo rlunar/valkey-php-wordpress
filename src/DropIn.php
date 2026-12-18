@@ -18,7 +18,15 @@ final class DropIn {
 	public const STATUS_OUTDATED = 'outdated';
 	public const STATUS_FOREIGN  = 'foreign';
 
-	private const PLUGIN_URI = 'https://github.com/valkey-io/valkey-wordpress';
+	/**
+	 * Plugin URI headers that mark a drop-in as ours: the current home, and the planned
+	 * valkey-io home, so moving the repository never turns installed drop-ins "foreign".
+	 * Keep every URI ever shipped in the drop-in header in this list.
+	 */
+	private const PLUGIN_URIS = array(
+		'https://github.com/rlunar/valkey-php-wordpress',
+		'https://github.com/valkey-io/valkey-wordpress',
+	);
 
 	/**
 	 * Constructor.
@@ -43,7 +51,7 @@ final class DropIn {
 			return self::STATUS_MISSING;
 		}
 		$installed = self::headers( $this->target );
-		if ( self::PLUGIN_URI !== ( $installed['uri'] ?? '' ) ) {
+		if ( ! in_array( $installed['uri'] ?? '', self::PLUGIN_URIS, true ) ) {
 			return self::STATUS_FOREIGN;
 		}
 		return ( $installed['version'] ?? '' ) === ( self::headers( $this->source )['version'] ?? '' ) ? self::STATUS_VALID : self::STATUS_OUTDATED;

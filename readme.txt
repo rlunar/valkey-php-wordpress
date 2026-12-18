@@ -25,7 +25,7 @@ Valkey Object Cache stores the WordPress object cache in [Valkey](https://valkey
 
 Configuration lives in `wp-config.php` or the environment (`WP_VALKEY_*`). Existing `WP_REDIS_*` settings are read when no `WP_VALKEY_*` setting is present.
 
-The plugin is developed in the open by Valkey contributors: [source and full settings reference](https://github.com/valkey-io/valkey-wordpress).
+The plugin is developed in the open by Valkey contributors: [source and full settings reference](https://github.com/rlunar/valkey-php-wordpress).
 
 == Installation ==
 

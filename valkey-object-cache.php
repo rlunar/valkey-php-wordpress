@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       Valkey Object Cache
- * Plugin URI:        https://github.com/valkey-io/valkey-wordpress
+ * Plugin URI:        https://github.com/rlunar/valkey-php-wordpress
  * Description:       Persistent object cache for Valkey, built on Valkey GLIDE PHP: cluster-aware multi-key operations, AZ-affinity reads, cluster scan, IAM and mTLS.
  * Version:           0.1.0
  * Requires at least: 6.1
