@@ -413,7 +413,7 @@ class ObjectCache {
 	}
 
 	/**
-	 * Remove everything: the whole database (default) or every key under the prefix.
+	 * Remove everything: every key under the prefix (default), the whole database (FLUSHDB), or one generation bump.
 	 */
 	public function flush(): bool {
 		$this->cache = array();

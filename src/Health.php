@@ -71,6 +71,10 @@ final class Health {
 			$out[] = self::item( self::RECOMMENDED, 'Nodes run different versions: ' . implode( ', ', $versions ) . '.' );
 		}
 
+		if ( Config::FLUSH_DATABASE === $config->flush ) {
+			$out[] = self::item( self::RECOMMENDED, 'WP_VALKEY_FLUSH=database: wp_cache_flush() (core updates, many plugins, the Flush button) runs FLUSHDB and empties the whole database, including other sites and apps that share it. Use prefix (the default) or generation unless this database holds only this site.' );
+		}
+
 		// Transport security: a password over plain TCP, or TLS that does not check whose server it is.
 		if ( ! $config->tls && ( null !== $config->password || null !== $config->username ) ) {
 			$out[] = self::item( self::RECOMMENDED, 'The Valkey password is sent without TLS. Turn on TLS (WP_VALKEY_TLS, tls:// addresses) unless the connection never leaves this host.' );

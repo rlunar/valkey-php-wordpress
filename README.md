@@ -72,7 +72,7 @@ Set them in `wp-config.php` with `define()`, or as environment variables with th
 | `WP_VALKEY_BACKOFF_SECONDS`, `WP_VALKEY_BACKOFF_PROBE` | `5`, `20` | After a connection error or timeout, requests on this host skip Valkey for this many seconds, except 1 in N that probe it. Prevents PHP worker starvation during failovers (0 disables) |
 | `WP_VALKEY_SERIALIZER` | `php` | `php` or `igbinary` |
 | `WP_VALKEY_MAXTTL` | `0` | Upper bound for expirations, seconds |
-| `WP_VALKEY_FLUSH` | `database` | `database` (`FLUSHDB`, all primaries in cluster mode), `prefix` (SCAN + UNLINK of the prefix) or `generation` (counters; O(1) flushes) |
+| `WP_VALKEY_FLUSH` | `prefix` | `prefix` (SCAN + UNLINK of this site's prefix; safe on a shared server), `generation` (counters; O(1) flushes) or `database` (`FLUSHDB`, all primaries in cluster mode: only for a database this site owns) |
 | `WP_VALKEY_ORPHAN_TTL` | `86400` | Generation mode: TTL for values written without one, so old generations expire |
 | `WP_VALKEY_OTEL_ENDPOINT` | | OpenTelemetry endpoint for traces and metrics: `grpc://host:4317`, `http://host:4318/...`, `file:///path` |
 | `WP_VALKEY_OTEL_TRACES_ENDPOINT`, `WP_VALKEY_OTEL_METRICS_ENDPOINT` | | Separate endpoints |

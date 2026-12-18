@@ -28,7 +28,7 @@ final class Config {
 	 * Settings read from WP_REDIS_* when no WP_VALKEY_* value exists, and the ones that are ignored.
 	 */
 	private const REDIS_FALLBACK = array( 'HOST', 'PORT', 'SCHEME', 'PASSWORD', 'USERNAME', 'DATABASE', 'PREFIX', 'TIMEOUT', 'READ_TIMEOUT', 'MAXTTL', 'IGBINARY', 'GLOBAL_GROUPS', 'IGNORED_GROUPS', 'DISABLED', 'CLUSTER' );
-	private const REDIS_IGNORED  = array( 'SHARDS', 'SENTINEL', 'SERVERS', 'SELECTIVE_FLUSH', 'SERIALIZER', 'CLIENT' );
+	private const REDIS_IGNORED  = array( 'SHARDS', 'SENTINEL', 'SERVERS', 'SERIALIZER', 'CLIENT' );
 
 	/**
 	 * Settings.
@@ -191,7 +191,8 @@ final class Config {
 			persistent: self::bool( $get( 'PERSISTENT' ) ?? true ),
 			serializer: $serializer,
 			max_ttl: (int) ( $get( 'MAXTTL' ) ?? 0 ),
-			flush: strtolower( (string) ( $get( 'FLUSH' ) ?? self::FLUSH_DATABASE ) ),
+			// Default prefix: only this site's keys. FLUSHDB would also empty other sites and apps sharing the database.
+			flush: strtolower( (string) ( $get( 'FLUSH' ) ?? self::FLUSH_PREFIX ) ),
 			global_groups: self::groups( $get( 'GLOBAL_GROUPS' ) ),
 			ignored_groups: self::groups( $get( 'IGNORED_GROUPS' ) ),
 			disabled: self::bool( $get( 'DISABLED' ) ?? false ),

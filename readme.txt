@@ -16,7 +16,7 @@ Valkey Object Cache stores the WordPress object cache in [Valkey](https://valkey
 
 * **Standalone and cluster** with the same settings. `wp_cache_get_multiple()` is one `MGET`, `wp_cache_set_multiple()` one `MSET` or pipeline, and GLIDE splits them across cluster slots.
 * **Same-zone reads.** With `WP_VALKEY_READ_FROM=az_affinity` and `WP_VALKEY_CLIENT_AZ`, reads go to a replica in the web server's availability zone. Measured on AWS: 43 µs p50 against 611 µs for a primary in another zone. Admin, WP-CLI, cron and non-GET requests read from primaries, so they see their own writes.
-* **Group flush without blocking the server.** `WP_VALKEY_FLUSH=generation` makes `wp_cache_flush_group()` and `wp_cache_flush()` one `HINCRBY` each. The `prefix` mode uses a cluster-wide `SCAN` with batched `UNLINK`. Neither uses Lua or `FLUSHDB` on a shared server.
+* **Group flush without blocking the server.** `WP_VALKEY_FLUSH=generation` makes `wp_cache_flush_group()` and `wp_cache_flush()` one `HINCRBY` each. The default `prefix` mode deletes only this site's keys with a cluster-wide `SCAN` and batched `UNLINK`, so a shared server keeps other sites' and apps' data. Neither mode uses Lua. `FLUSHDB` runs only if you set `WP_VALKEY_FLUSH=database`.
 * **Fewer commands per page:** 28% fewer than Redis Object Cache 3.0.1 on a standalone server and 22% fewer on a cluster, measured on the same pages.
 * **Failover-safe.** A 250 ms request timeout and a short host-wide backoff keep PHP workers free when a node goes away. A failed request falls back to the runtime cache and never calls `wp_die()`.
 * **Locks and compare-and-set** for plugins: `valkey_cache_lock()`, `valkey_cache_unlock()`, `valkey_cache_cas()`.

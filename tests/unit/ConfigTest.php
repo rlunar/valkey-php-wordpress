@@ -29,7 +29,7 @@ final class ConfigTest extends TestCase {
 		$this->assertSame( 'wp', $c->prefix );
 		$this->assertSame( 'primary', $c->read_from );
 		$this->assertTrue( $c->persistent );
-		$this->assertSame( Config::FLUSH_DATABASE, $c->flush );
+		$this->assertSame( Config::FLUSH_PREFIX, $c->flush );
 		$this->assertFalse( $c->tls );
 		$this->assertSame( 250, $c->timeout_ms );
 	}
